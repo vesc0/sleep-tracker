@@ -244,7 +244,8 @@ private struct WakeAlarmMetadata: AlarmMetadata {}
 
 @available(iOS 26, *)
 private struct WakeAlarmControl: View {
-    private static let id = UUID(uuidString: "A52DA52E-F065-461F-B916-AE5782354FA7")!
+    private static let originalID = UUID(uuidString: "A52DA52E-F065-461F-B916-AE5782354FA7")!
+    private static let alternateID = UUID(uuidString: "2024B00C-8133-4714-9886-42C739DF4654")!
     @Binding var alarm: Date?
     @Binding var draft: Date?
     @Binding var saving: Bool
@@ -268,10 +269,17 @@ private struct WakeAlarmControl: View {
                         .presentationDetents([.height(325)])
                     }
                 HStack(spacing: 12) {
-                    Button("Cancel") { draft = nil }.buttonStyle(.bordered)
-                    Button("Save") { apply(remove: false) }.buttonStyle(.borderedProminent)
+                    Button { draft = nil } label: {
+                        Text("Cancel").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    Button { apply(remove: false) } label: {
+                        Text("Save").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
                 .controlSize(.large)
+                .frame(maxWidth: 260)
                 if alarm != nil {
                     Button("Remove alarm", role: .destructive) { apply(remove: true) }
                         .font(.footnote)
@@ -300,16 +308,35 @@ private struct WakeAlarmControl: View {
         .task(id: phase) {
             guard phase == .active else { return }
             let manager = AlarmManager.shared
-            if let alarms = try? manager.alarms { update(alarms) }
-            for await alarms in manager.alarmUpdates { update(alarms) }
+            refreshAlarm()
+            for await _ in manager.alarmUpdates { refreshAlarm() }
         }
     }
 
-    private func update(_ alarms: [Alarm]) {
-        if case let .fixed(date) = alarms.first(where: { $0.id == Self.id })?.schedule {
-            alarm = date
-        } else {
-            alarm = nil
+    private func wakeAlarms() throws -> [Alarm] {
+        try AlarmManager.shared.alarms.filter { $0.id == Self.originalID || $0.id == Self.alternateID }
+    }
+
+    private func currentWakeAlarm() throws -> Alarm? {
+        let alarms = try wakeAlarms()
+        let current = alarms.first { $0.id == Self.originalID } ?? alarms.first
+        // Recover if the app closed between scheduling the replacement and retiring the old alarm.
+        for extra in alarms where extra.id != current?.id {
+            try AlarmManager.shared.cancel(id: extra.id)
+        }
+        return current
+    }
+
+    private func refreshAlarm() {
+        guard !saving else { return }
+        do {
+            if case let .fixed(date) = try currentWakeAlarm()?.schedule {
+                alarm = date
+            } else {
+                alarm = nil
+            }
+        } catch {
+            // Keep the last known time until AlarmKit can be read again.
         }
     }
 
@@ -317,11 +344,14 @@ private struct WakeAlarmControl: View {
         guard !saving, let selectedTime = draft else { return }
         saving = true
         Task { @MainActor in
-            defer { saving = false }
+            defer {
+                saving = false
+                refreshAlarm()
+            }
             let manager = AlarmManager.shared
             do {
                 if remove {
-                    try manager.cancel(id: Self.id)
+                    for existing in try wakeAlarms() { try manager.cancel(id: existing.id) }
                     alarm = nil
                 } else {
                     guard try await manager.requestAuthorization() == .authorized else {
@@ -341,12 +371,26 @@ private struct WakeAlarmControl: View {
                         alert = .init(title: "Wake up", stopButton: .init(text: "Stop", textColor: .white, systemImageName: "stop.fill"))
                     }
                     let attributes = AlarmAttributes<WakeAlarmMetadata>(presentation: .init(alert: alert), tintColor: accent)
-                    _ = try await manager.schedule(id: Self.id, configuration: .alarm(schedule: .fixed(next), attributes: attributes))
+                    let old = try currentWakeAlarm()
+                    if old?.schedule != .fixed(next) {
+                        let newID = old?.id == Self.originalID ? Self.alternateID : Self.originalID
+                        _ = try await manager.schedule(id: newID, configuration: .alarm(schedule: .fixed(next), attributes: attributes))
+                        if let old {
+                            do { try manager.cancel(id: old.id) }
+                            catch {
+                                // A one-time alarm may have fired while the replacement was being scheduled.
+                                if try wakeAlarms().contains(where: { $0.id == old.id }) {
+                                    try manager.cancel(id: newID)
+                                    throw error
+                                }
+                            }
+                        }
+                    }
                     alarm = next
                 }
                 draft = nil
             } catch {
-                self.error = error.localizedDescription
+                self.error = remove ? "Couldn’t remove the alarm. Try again." : "Couldn’t save that wake-up time. Try again."
             }
         }
     }
