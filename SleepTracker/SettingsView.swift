@@ -86,10 +86,10 @@ struct SettingsView: View {
     @AppStorage("recordingQuality") private var quality = RecordingQuality.preferred()
     @AppStorage("retentionDays") private var retention = 0
     @State private var reminderTask: Task<Void, Never>?
-    @State private var clearDays = 7
-    @State private var confirmClear = false
+    @State private var clearDays = 30
+    @State private var showCleanup = false
     @State private var exportID: UUID?
-    @State private var includeAudio = false
+    @State private var includeAudio = true
     @State private var shared: ExportFile?
 
     private var schedule: ReminderSchedule { .init(enabled: reminder, minutes: minutes, days: days) }
@@ -118,11 +118,7 @@ struct SettingsView: View {
                 exportSection
                 Section {
                     NavigationLink("How Sleep tracker works") {
-                        List {
-                            explanation("Sleep duration", "Duration estimates sleep from recorded time. Paused time is excluded. The microphone cannot tell exactly when you fell asleep.")
-                            explanation("Sound episodes", "The app checks short recordings for snoring, speech, and coughing. Nearby detections of the same sound form one episode. You can correct labels in History.")
-                            explanation("Recording levels", "dBFS measures the microphone signal. Values closer to zero are louder. Quiet and typical describe the quieter and middle levels of the night. Average uses signal power, and peak is the loudest sample. Phone placement affects every reading.")
-                        }.navigationTitle("How it works").scrollContentBackground(.hidden).background(nightBackground)
+                        howItWorks
                     }
                     NavigationLink("About") {
                         List {
@@ -247,19 +243,49 @@ struct SettingsView: View {
                 Text("7 days").tag(7)
                 Text("30 days").tag(30)
             }
-            Picker("Clear recordings", selection: $clearDays) {
-                Text("Older than 7 days").tag(7)
-                Text("Older than 30 days").tag(30)
-                Text("All ages").tag(0)
+            Button("Clear recordings…", systemImage: "trash") {
+                clearDays = 30
+                showCleanup = true
             }
-            Button("Clear audio…", role: .destructive) { confirmClear = true }
-                .confirmationDialog("Clear \(clearDays == 0 ? "all analyzed audio" : "audio older than \(clearDays) days")?", isPresented: $confirmClear, titleVisibility: .visible) {
-                    Button("Clear audio", role: .destructive) { Task { await model.maintainAudio(clearOlderThan: clearDays) } }
-                    Button("Cancel", role: .cancel) {}
-                } message: { Text("This permanently removes audio files. Session details and Trends stay available.") }
+            .sheet(isPresented: $showCleanup) { cleanupSheet }
         } header: { Text("Storage") } footer: {
             Text("Retention applies to existing recordings when the app is open. Audio awaiting analysis is kept until analysis finishes.")
         }.listRowBackground(surface).disabled(filesBusy)
+    }
+
+    private var cleanupSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Recording age", selection: $clearDays) {
+                        Text("Older than 7 days").tag(7)
+                        Text("Older than 30 days").tag(30)
+                        Text("All ages").tag(0)
+                    }
+                    .pickerStyle(.inline)
+                }.listRowBackground(surface)
+                Section {
+                    Button(clearDays == 0 ? "Delete all analyzed audio" : "Delete audio older than \(clearDays) days", role: .destructive) {
+                        let days = clearDays
+                        showCleanup = false
+                        Task { await model.maintainAudio(clearOlderThan: days) }
+                    }
+                    .disabled(filesBusy)
+                } footer: {
+                    Text("This permanently deletes audio from analyzed sessions. Session details and Trends stay available.")
+                }.listRowBackground(surface)
+            }
+            .scrollContentBackground(.hidden)
+            .background(nightBackground)
+            .navigationTitle("Clear recordings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showCleanup = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private var exportSection: some View {
@@ -278,6 +304,30 @@ struct SettingsView: View {
                 }
             }
         }.listRowBackground(surface).disabled(filesBusy || model.nights.isEmpty)
+    }
+
+    private var howItWorks: some View {
+        List {
+            Section("Recording") {
+                explanation("Sleep duration", "Sleep duration adds up the time your iPhone recorded. For example, an eight-hour session with a ten-minute recording gap shows 7 h 50 min. Time spent awake while the microphone is recording still counts.")
+                explanation("Interruptions", "A call or another app using the microphone can pause recording. With Resume after interruptions on, Sleep tracker tries to continue when the microphone is available again. You can review gaps in History.")
+            }
+            Section("Sound detection") {
+                explanation("How sounds are classified", "Your iPhone records in segments of about eight seconds. After the session, Apple’s sound classifier checks shorter windows within each segment and scores possible labels for each window. Analysis runs on your iPhone while the app is open. If you leave, you can finish analyzing the night from History.")
+                explanation("Which sounds get saved?", "A window counts when its highest-scoring label is a sound you enabled and its confidence score reaches 55%. One clip can contain several sounds. Sleep talking means the model heard speech, which could also come from someone else or a TV.")
+                explanation("From clips to episodes", "A snore can span two clips. To count it once, Sleep tracker groups detections of the same sound across short pauses. The gap can be up to 12 seconds for snoring, 4 seconds for speech, or 3 seconds for coughing. In History, you can listen to a clip, edit its labels, or dismiss it.")
+            }
+            Section("Reading your results") {
+                explanation("Recording levels", "Levels use dBFS, a scale for the microphone signal. Values closer to zero are louder. Quiet shows the 10th percentile and Typical shows the median. Average uses signal power across the recording. Peak is the loudest sample. For easier comparisons, place your phone in the same spot each night.")
+                explanation("Comparing nights", "Episodes per hour divides the episode count by recorded hours, so you can compare sessions of different lengths. In Trends, Compare tags groups nights with a check-in by whether you selected a tag. Sleep rating averages only the nights you rated.")
+            }
+            Section("Saved audio") {
+                explanation("What stays on your iPhone?", "After analysis, Sleep tracker keeps clips with a detected sound you enabled. Turn on Keep full recording before a session to save the whole recording as well. Clearing old audio removes playback files. Your session details, ratings, and Trends stay available.")
+            }
+        }
+        .navigationTitle("How it works")
+        .scrollContentBackground(.hidden)
+        .background(nightBackground)
     }
 
     private func explanation(_ title: String, _ text: String) -> some View {
