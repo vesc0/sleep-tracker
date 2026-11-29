@@ -15,10 +15,12 @@ struct TrendNight: Identifiable {
     func episodeCount(for sound: NightSound?) -> Int? {
         let analyzed = analyzedSessions.filter { night in
             guard let sound, let options = night.options else { return true }
-            return options.sounds.contains(sound) || night.activeClips.contains { $0.labels.contains(sound) }
+            return options.sounds.contains(sound) || night.episodes.contains { $0.labels.contains(sound) }
         }
         guard !analyzed.isEmpty else { return nil }
-        return analyzed.flatMap(\.episodes).count { sound == nil || $0.sound == sound }
+        let episodes = analyzed.flatMap(\.episodes)
+        guard let sound else { return episodes.count }
+        return episodes.count { $0.labels.contains(sound) }
     }
 
     var soundRate: Double? {
@@ -168,7 +170,7 @@ struct TrendsView: View {
         let analyzed = counts.compactMap { $0 }
         let maximum = max(1, analyzed.max() ?? 0)
 
-        return trendCard("Nighttime sounds", help: "Bars count detected episodes for the selected sound. The dashed line shows the average per analyzed night, including nights with zero episodes. Dismissed clips are excluded. Zero is green. Values above zero through five are yellow. Values above five are red.", headerAction: {
+        return trendCard("Nighttime sounds", help: "Bars count detected episodes for the selected sound. The dashed line shows the average per analyzed night, including nights with zero episodes. Dismissed detections are excluded. Zero is green. Values above zero through five are yellow. Values above five are red.", headerAction: {
             Menu {
                 Picker("Sound type", selection: $sound) {
                     Text("All sounds").tag(nil as NightSound?)

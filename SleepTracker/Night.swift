@@ -127,6 +127,7 @@ struct Night: Codable, Identifiable {
     // Older session files omit this field.
     var pendingClips: [SoundClip]?
 
+    var episodeReviews: [EpisodeReview]?
     var checkIn: NightCheckIn?
     var levels: [RecordingLevel]?
     var options: RecordingOptions?

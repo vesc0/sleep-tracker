@@ -14,6 +14,7 @@
 		A46578929ADF444BA0FF3033 /* ArchiveManagement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E1ADF331FF346348C11D504 /* ArchiveManagement.swift */; };
 		33A8D4F4B9A2418DB02E6533 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7821EA19CD04AA1AA325319 /* SettingsView.swift */; };
 		CB41461EE7234D82817A9183 /* SessionSoundsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6CA80D763AE4BCCA1B25E6A /* SessionSoundsView.swift */; };
+		6B0F179B6AD140008AB02781 /* RecordingPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DD4306E5C3145B49B17C805 /* RecordingPlayback.swift */; };
 		C5370AB61E5340B8A26382ED /* SoundEpisodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BAF40B377154DCD88322759 /* SoundEpisodes.swift */; };
 		AA64407BFCC34ECF6487F2DD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 06C18445D66A8CBC60434C37 /* Assets.xcassets */; };
 		C8A7DD070B9D6EBA65152E84 /* AudioCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA95AEAA419DC4FECEA639BD /* AudioCapture.swift */; };
@@ -31,6 +32,7 @@
 		0E1ADF331FF346348C11D504 /* ArchiveManagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveManagement.swift; sourceTree = "<group>"; };
 		A7821EA19CD04AA1AA325319 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		D6CA80D763AE4BCCA1B25E6A /* SessionSoundsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSoundsView.swift; sourceTree = "<group>"; };
+		4DD4306E5C3145B49B17C805 /* RecordingPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPlayback.swift; sourceTree = "<group>"; };
 		8BAF40B377154DCD88322759 /* SoundEpisodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundEpisodes.swift; sourceTree = "<group>"; };
 		AA95AEAA419DC4FECEA639BD /* AudioCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCapture.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -61,6 +63,7 @@
 				0E1ADF331FF346348C11D504 /* ArchiveManagement.swift */,
 				A7821EA19CD04AA1AA325319 /* SettingsView.swift */,
 				D6CA80D763AE4BCCA1B25E6A /* SessionSoundsView.swift */,
+				4DD4306E5C3145B49B17C805 /* RecordingPlayback.swift */,
 				8BAF40B377154DCD88322759 /* SoundEpisodes.swift */,
 				3DE93E4F6FEFECF52BDC7980 /* SleepTrackerApp.swift */,
 				1EE2B32B17424406B6B6CEB6 /* TrendsView.swift */,
@@ -140,6 +143,7 @@
 				A46578929ADF444BA0FF3033 /* ArchiveManagement.swift in Sources */,
 				33A8D4F4B9A2418DB02E6533 /* SettingsView.swift in Sources */,
 				CB41461EE7234D82817A9183 /* SessionSoundsView.swift in Sources */,
+				6B0F179B6AD140008AB02781 /* RecordingPlayback.swift in Sources */,
 				C5370AB61E5340B8A26382ED /* SoundEpisodes.swift in Sources */,
 				04232CB7BA7F1F2643A38957 /* SleepTrackerApp.swift in Sources */,
 				D9B927DD82114B41A620056C /* TrendsView.swift in Sources */,

@@ -1,7 +1,6 @@
 // App entry point and SwiftUI screens for recording and reviewing sessions.
 // The app shares one SessionModel across the Track, History, and Trends tabs.
 
-import Accelerate
 import AVFoundation
 import SwiftUI
 
@@ -202,7 +201,6 @@ private struct NightDetail: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
     @State private var editingCheckIn = false
-    @State private var showDismissed = false
     @State private var showingInterruptions = false
 
     private var night: Night {
@@ -241,24 +239,8 @@ private struct NightDetail: View {
                         SessionSoundsView(night: night) {
                             withAnimation { proxy.scrollTo(SessionSoundsView.graphAnchor, anchor: .center) }
                         }
-                        if night.activeClips.count < night.clips.count {
-                            DisclosureGroup("Dismissed clips (\(night.clips.count - night.activeClips.count))", isExpanded: $showDismissed) {
-                                ForEach(night.clips.filter { $0.isDismissed == true }) { clip in
-                                    HStack {
-                                        Text(clip.soundTitle)
-                                        Text(clip.startedAt, style: .time).foregroundStyle(muted)
-                                        Spacer()
-                                        Button("Restore") {
-                                            model.editClip(clip.id, in: night.id) { $0.isDismissed = nil }
-                                        }
-                                        .disabled(model.analyzingID == night.id)
-                                    }
-                                    .padding(.vertical, 6)
-                                }
-                            }
-                        }
                         if !model.isSampleNight(night.id), model.startedAt != nil, !night.activeClips.isEmpty {
-                            Text("Clips are available to play after the current session ends.")
+                            Text("Episode audio is available after the current session ends.")
                                 .font(.footnote)
                                 .foregroundStyle(muted)
                         }
@@ -452,22 +434,10 @@ private struct NightCheckInEditor: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
                         ForEach(NightTag.allCases) { tag in
                             let selected = draft.tags.contains(tag)
-                            Button {
+                            SelectionChip(title: tag.rawValue, selected: selected) {
                                 if selected { draft.tags.remove(tag) }
                                 else { draft.tags.insert(tag) }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    if selected { Image(systemName: "checkmark") }
-                                    Text(tag.rawValue)
-                                }
-                                .font(.subheadline)
-                                .foregroundStyle(selected ? nightBackground : accent)
-                                .padding(.horizontal, 8)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(selected ? accent : nightBackground, in: Capsule())
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                     .padding(.vertical, 4)
@@ -494,136 +464,7 @@ private struct NightCheckInEditor: View {
     }
 }
 
-private let playbackColor = Color(red: 0.37, green: 0.89, blue: 0.80)
-
-struct ClipRow: View {
-    let clip: SoundClip
-    let night: Night
-    @EnvironmentObject private var model: SessionModel
-    @State private var expanded = false
-    @State private var editingLabels = false
-    @State private var startFraction = 0.0
-    @State private var peaks: [Float]?
-    @State private var waveformFailed = false
-
-    private var isPlaying: Bool { model.playingID == clip.id }
-    private var audioAvailable: Bool { model.audioURL(for: clip, in: night) != nil }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                if !audioAvailable {
-                    Image(systemName: "waveform.slash").font(.title2).foregroundStyle(muted)
-                        .accessibilityLabel("Audio unavailable")
-                } else {
-                    Button {
-                        model.play(clip, in: night, from: startFraction)
-                    } label: {
-                        Image(systemName: isPlaying ? "stop.circle.fill" : "play.circle.fill")
-                            .font(.title)
-                            .foregroundStyle(isPlaying ? playbackColor : accent)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel(isPlaying ? "Stop clip" : "Play \(clip.soundTitle)")
-                    .disabled(model.startedAt != nil || model.isBusy || model.managingAudio)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(clip.soundTitle).font(.headline)
-                    Text("\(clip.startedAt.formatted(date: .omitted, time: .shortened)) · \(durationText(clip.duration))")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(muted)
-                }
-                Spacer(minLength: 4)
-                Menu {
-                    Button("Edit labels", systemImage: "tag") {
-                        editingLabels = true
-                    }
-                    Button("Dismiss detection", systemImage: "eye.slash") {
-                        model.editClip(clip.id, in: night.id) { $0.isDismissed = true }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel("Clip options")
-                .disabled(model.analyzingID == night.id)
-
-                if audioAvailable {
-                    Button {
-                        expanded.toggle()
-                    } label: {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(accent)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel(expanded ? "Hide waveform" : "Show waveform")
-                }
-            }
-
-            if expanded, let url = model.audioURL(for: clip, in: night) {
-                waveformPanel
-                    .task(id: url) {
-                        guard peaks == nil else { return }
-                        let loaded = await Task.detached(priority: .utility) {
-                            try? ClipWaveform.read(from: url)
-                        }.value
-                        guard !Task.isCancelled else { return }
-                        peaks = loaded
-                        waveformFailed = loaded == nil
-                    }
-            }
-        }
-        .padding(12)
-        .background(surface, in: RoundedRectangle(cornerRadius: 14))
-        .buttonStyle(.plain)
-        .sheet(isPresented: $editingLabels) {
-            ClipLabelEditor(labels: clip.labels) { labels in
-                model.editClip(clip.id, in: night.id) { $0.sounds = labels }
-            }
-            .presentationDetents([.medium, .large])
-        }
-        .onChange(of: isPlaying) { wasPlaying, playing in
-            if wasPlaying && !playing { startFraction = 0 }
-        }
-    }
-
-    private var waveformPanel: some View {
-        Group {
-            if let peaks {
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPlaying)) { _ in
-                    let progress = model.playbackFraction(for: clip.id) ?? startFraction
-                    VStack(spacing: 6) {
-                        WaveformSlider(peaks: peaks, progress: progress,
-                                       positionLabel: "\(durationText(progress * clip.duration)) of \(durationText(clip.duration))",
-                                       seek: seek)
-
-                        HStack {
-                            Text(durationText(progress * clip.duration))
-                            Spacer()
-                            Text(durationText(clip.duration))
-                        }
-                        .font(.caption.monospacedDigit()).foregroundStyle(muted)
-                        .accessibilityHidden(true)
-                    }
-                }
-            } else if waveformFailed {
-                Text("Waveform unavailable").font(.footnote).foregroundStyle(muted)
-            } else {
-                ProgressView("Loading waveform").font(.footnote)
-            }
-        }
-    }
-
-    private func seek(to fraction: Double) {
-        let position = min(1, max(0, fraction))
-        if isPlaying {
-            model.seekPlayback(clip.id, to: position)
-        } else {
-            startFraction = position
-        }
-    }
-}
+let playbackColor = Color(red: 0.37, green: 0.89, blue: 0.80)
 
 struct WaveformSlider: View {
     let peaks: [Float]
@@ -632,43 +473,41 @@ struct WaveformSlider: View {
     let seek: (Double) -> Void
 
     var body: some View {
-        GeometryReader { geometry in
-            Canvas { context, size in
-                let step = size.width / CGFloat(peaks.count)
-                for (index, peak) in peaks.enumerated() {
-                    let x = (CGFloat(index) + 0.5) * step
-                    let height = max(2, CGFloat(peak) * (size.height - 4))
-                    let bar = CGRect(x: x - step * 0.3, y: (size.height - height) / 2,
-                                     width: step * 0.6, height: height)
-                    let color = x <= progress * size.width ? playbackColor : accent.opacity(0.45)
-                    context.fill(Path(roundedRect: bar, cornerRadius: 1), with: .color(color))
-                }
-                let x = progress * size.width
-                let playhead = CGRect(x: min(x, max(0, size.width - 2)), y: 0,
-                                      width: 2, height: size.height)
-                context.fill(Path(playhead), with: .color(playbackColor))
+        Canvas { context, size in
+            if peaks.isEmpty {
+                let track = CGRect(x: 0, y: size.height / 2 - 1, width: size.width, height: 2)
+                context.fill(Path(track), with: .color(accent.opacity(0.45)))
             }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                if geometry.size.width > 0 {
-                    seek(value.location.x / geometry.size.width)
-                }
-            })
+            let step = size.width / CGFloat(max(1, peaks.count))
+            for (index, peak) in peaks.enumerated() {
+                let x = (CGFloat(index) + 0.5) * step
+                let height = max(2, CGFloat(peak) * (size.height - 4))
+                let bar = CGRect(x: x - step * 0.3, y: (size.height - height) / 2,
+                                 width: step * 0.6, height: height)
+                let color = x <= progress * size.width ? playbackColor : accent.opacity(0.45)
+                context.fill(Path(roundedRect: bar, cornerRadius: 1), with: .color(color))
+            }
+            let x = progress * size.width
+            let playhead = CGRect(x: min(x, max(0, size.width - 2)), y: 0,
+                                  width: 2, height: size.height)
+            context.fill(Path(playhead), with: .color(playbackColor))
         }
+        .overlay { WaveformTouchArea(seek: seek) }
         .frame(height: 44)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Playback position")
         .accessibilityValue(positionLabel)
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: seek(progress + 0.1)
-            case .decrement: seek(progress - 0.1)
+            case .increment: seek(min(1, progress + 0.1))
+            case .decrement: seek(max(0, progress - 0.1))
             @unknown default: break
             }
         }
     }
 }
 
-private struct ClipLabelEditor: View {
+struct EpisodeLabelEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Set<NightSound>
     let save: ([NightSound]) -> Bool
@@ -682,22 +521,22 @@ private struct ClipLabelEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(NightSound.allCases, id: \.self) { sound in
-                        Toggle(sound.title, isOn: Binding(
-                            get: { selected.contains(sound) },
-                            set: { enabled in
-                                if enabled { selected.insert(sound) }
-                                else { selected.remove(sound) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                        ForEach(NightSound.allCases, id: \.self) { sound in
+                            SelectionChip(title: sound.title, selected: selected.contains(sound)) {
+                                if selected.contains(sound) { selected.remove(sound) }
+                                else { selected.insert(sound) }
                             }
-                        ))
-                        .tint(accent)
+                        }
                     }
+                    .padding(.vertical, 4)
                 } footer: {
-                    if selected.isEmpty {
-                        Text("Select at least one label.")
-                    }
+                    if selected.isEmpty { Text("Select at least one label.") }
                 }
+                .listRowBackground(surface)
             }
+            .scrollContentBackground(.hidden)
+            .background(nightBackground)
             .navigationTitle("Edit labels")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -712,44 +551,77 @@ private struct ClipLabelEditor: View {
                 }
             }
         }
+        .tint(accent)
     }
 }
 
-enum ClipWaveform {
-    nonisolated static func read(from url: URL, overview: Bool = false) throws -> [Float] {
-        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-        let frameCount = file.length
-        guard frameCount > 0,
-              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096) else {
-            throw CocoaError(.fileReadCorruptFile)
+private struct SelectionChip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if selected { Image(systemName: "checkmark") }
+                Text(title)
+            }
+            .font(.subheadline)
+            .foregroundStyle(selected ? nightBackground : accent)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(selected ? accent : nightBackground, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct WaveformTouchArea: UIViewRepresentable {
+    let seek: (Double) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(seek: seek) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let coordinator = context.coordinator
+        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.scrub(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = coordinator
+        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.scrub(_:)))
+        tap.require(toFail: pan)
+        view.addGestureRecognizer(pan)
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.seek = seek
+        view.isUserInteractionEnabled = context.environment.isEnabled
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var seek: (Double) -> Void
+        init(seek: @escaping (Double) -> Void) { self.seek = seek }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let pan = gesture as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
         }
 
-        let count = Int(min(overview ? 112 : 72, frameCount))
-        var peaks = Array(repeating: Float.zero, count: count)
-        var offset: Int64 = 0
-        while offset < frameCount {
-            try Task.checkCancellation()
-            let framesToRead = min(Int64(buffer.frameCapacity), frameCount - offset)
-            try file.read(into: buffer, frameCount: AVAudioFrameCount(framesToRead))
-            guard buffer.frameLength > 0, let channels = buffer.floatChannelData else { break }
-            var frame = 0
-            while frame < Int(buffer.frameLength) {
-                let position = offset + Int64(frame)
-                let bin = min(count - 1, Int(position * Int64(count) / frameCount))
-                let nextBin = (Int64(bin + 1) * frameCount + Int64(count - 1)) / Int64(count)
-                let length = min(Int(nextBin - position), Int(buffer.frameLength) - frame)
-                for channel in 0..<Int(buffer.format.channelCount) {
-                    var peak: Float = 0
-                    vDSP_maxmgv(channels[channel] + frame, 1, &peak, vDSP_Length(length))
-                    peaks[bin] = max(peaks[bin], peak)
-                }
-                frame += length
-            }
-            offset += Int64(buffer.frameLength)
+        // Let the page scroll as soon as the waveform rejects a vertical pan.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard let scroll = other.view as? UIScrollView else { return false }
+            return other === scroll.panGestureRecognizer
         }
-        guard offset > 0 else { throw CocoaError(.fileReadCorruptFile) }
-        let maximum = max(0.001, peaks.max() ?? 0)
-        return peaks.map { $0 / maximum }
+
+        @objc func scrub(_ gesture: UIGestureRecognizer) {
+            guard let view = gesture.view, view.bounds.width > 0,
+                  [.began, .changed, .ended].contains(gesture.state) else { return }
+            seek(min(1, max(0, gesture.location(in: view).x / view.bounds.width)))
+        }
     }
 }
 

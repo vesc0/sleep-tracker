@@ -44,13 +44,30 @@ struct RecordingLevel: Codable {
     }
 }
 
+struct EpisodeReview: Codable, Identifiable {
+    let sound: NightSound
+    let start: Date
+    let end: Date
+    var labels: [NightSound]
+    var isDismissed: Bool
+
+    var id: String { SoundEpisode.id(sound: sound, start: start) }
+}
+
 struct SoundEpisode: Identifiable {
     let sound: NightSound
     let start: Date
     var end: Date
     var clips: [SoundClip]
     var detectedDuration: Double
-    var id: String { "\(sound.rawValue)-\(start.timeIntervalSinceReferenceDate)" }
+    var review: EpisodeReview?
+    var labels: [NightSound] { review?.labels ?? [sound] }
+    var title: String { labels.map(\.title).joined(separator: " · ") }
+    var id: String { Self.id(sound: sound, start: start) }
+
+    static func id(sound: NightSound, start: Date) -> String {
+        "\(sound.rawValue)-\(start.timeIntervalSinceReferenceDate)"
+    }
     var duration: Double { end.timeIntervalSince(start) }
 }
 
@@ -61,6 +78,8 @@ extension Night {
         for sound in NightSound.allCases {
             // Initial gap allowances accommodate breaths, pauses in speech, and cough clusters.
             let gap: Double = switch sound { case .snoring: 12; case .speech: 4; case .cough: 3 }
+            let reviews = (episodeReviews ?? []).filter { $0.sound == sound }.sorted { $0.start < $1.start }
+            var reviewIndex = 0
             var current: SoundEpisode?
             for clip in clips where clip.labels.contains(sound) {
                 var windows = clip.windows?.filter { $0.sound == sound } ?? []
@@ -70,7 +89,12 @@ extension Night {
                     let start = clip.startedAt.addingTimeInterval(max(0, window.start))
                     let end = clip.startedAt.addingTimeInterval(min(clip.duration, window.end))
                     guard end > start else { continue }
-                    if let previousEnd = current?.end, start.timeIntervalSince(previousEnd) <= gap,
+                    // Keep reviewed boundaries intact if more clips are analyzed later.
+                    while reviewIndex < reviews.count, reviews[reviewIndex].end <= start { reviewIndex += 1 }
+                    let review = reviewIndex < reviews.count && reviews[reviewIndex].start <= start
+                        ? reviews[reviewIndex] : nil
+                    if let previousEnd = current?.end, current?.review?.id == review?.id,
+                       start.timeIntervalSince(previousEnd) <= gap,
                        !(gaps ?? []).contains(where: { $0.start >= previousEnd && $0.start < start }) {
                         // Count overlapping evidence once and exclude pauses from sound totals.
                         current?.detectedDuration += max(0, end.timeIntervalSince(max(previousEnd, start)))
@@ -79,12 +103,19 @@ extension Night {
                     } else {
                         if let current { episodes.append(current) }
                         current = SoundEpisode(sound: sound, start: start, end: end, clips: [clip],
-                                               detectedDuration: end.timeIntervalSince(start))
+                                               detectedDuration: end.timeIntervalSince(start), review: review)
                     }
                 }
             }
             if let current { episodes.append(current) }
         }
-        return episodes.sorted { $0.start < $1.start }
+        return episodes.filter { $0.review?.isDismissed != true }.sorted { $0.start < $1.start }
+    }
+
+    mutating func saveReview(_ review: EpisodeReview) {
+        var reviews = episodeReviews ?? []
+        reviews.removeAll { $0.id == review.id }
+        if review.isDismissed || review.labels != [review.sound] { reviews.append(review) }
+        episodeReviews = reviews.isEmpty ? nil : reviews
     }
 }

@@ -5,11 +5,11 @@ import AVFoundation
 import SwiftUI
 
 @MainActor
-final class SessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
+final class SessionModel: NSObject, ObservableObject {
     @Published private(set) var nights: [Night] = []
     @Published private(set) var startedAt: Date?
     @Published private(set) var isBusy = false
-    @Published private(set) var playingID: UUID?
+    @Published private(set) var playingID: PlaybackID?
     @Published private(set) var analyzingID: UUID?
     @Published private(set) var analysisProgress: Double = 0
     @Published private(set) var analysisProblems: [UUID: String] = [:]
@@ -90,7 +90,11 @@ final class SessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var autoResume = true
     private var archive: NightArchive?
     private var capture: AudioCapture?
-    private var player: AVAudioPlayer?
+    private var player: AVPlayer?
+    private var playbackTask: Task<Void, Never>?
+    private var playbackObservation: NSKeyValueObservation?
+    private var playbackNotifications: [NSObjectProtocol] = []
+    private var requestedFraction = 0.0
     private var analysisTask: Task<Void, Never>?
 
     override init() {
@@ -301,14 +305,16 @@ final class SessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     @discardableResult
     func editClip(_ clipID: UUID, in nightID: UUID, _ edit: (inout SoundClip) -> Void) -> Bool {
-        let saved = editNight(nightID) { night in
+        editNight(nightID) { night in
             guard let index = night.clips.firstIndex(where: { $0.id == clipID }) else { return }
             edit(&night.clips[index])
         }
-        if playingID == clipID,
-           nights.first(where: { $0.id == nightID })?.activeClips.contains(where: { $0.id == clipID }) == false {
-            stopPlayback()
-        }
+    }
+
+    @discardableResult
+    func saveReview(_ review: EpisodeReview, in nightID: UUID) -> Bool {
+        let saved = editNight(nightID) { $0.saveReview(review) }
+        if saved, review.isDismissed, playingID == .episode(nightID, review.id) { stopPlayback() }
         return saved
     }
 
@@ -330,36 +336,69 @@ final class SessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
-    func play(_ clip: SoundClip, in night: Night, from fraction: Double = 0) {
-        guard !isSampleNight(night.id), capture == nil, !isBusy, !managingAudio, let url = audioURL(for: clip, in: night) else { return }
-        let alreadyPlaying = playingID == clip.id
+    func play(_ id: PlaybackID, from fraction: Double, item: @escaping () async throws -> AVPlayerItem) {
+        guard !isSampleNight(id.nightID), capture == nil, !isBusy, !managingAudio else { return }
         stopPlayback()
-        guard !alreadyPlaying else { return }
-        do {
-            let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.playback, mode: .default)
-            try audio.setActive(true)
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.delegate = self
-            self.player = player
-            player.currentTime = min(fraction * player.duration, max(0, player.duration - 0.01))
-            guard player.play() else { throw CocoaError(.fileReadUnknown) }
-            playingID = clip.id
-        } catch {
-            stopPlayback()
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            problem = "The clip could not be played."
+        requestedFraction = fraction
+        playingID = id
+        playbackTask = Task { [self] in
+            do {
+                let item = try await item()
+                try Task.checkCancellation()
+                let audio = AVAudioSession.sharedInstance()
+                try audio.setCategory(.playback, mode: .default)
+                try audio.setActive(true)
+                let player = AVPlayer(playerItem: item)
+                self.player = player
+                let center = NotificationCenter.default
+                for name in [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification] {
+                    let observer = center.addObserver(forName: name, object: item, queue: .main) { [weak self] _ in
+                        Task { @MainActor in
+                            guard let self, self.player?.currentItem === item else { return }
+                            self.stopPlayback()
+                            if name == AVPlayerItem.failedToPlayToEndTimeNotification {
+                                self.problem = "The recording could not be played."
+                            }
+                        }
+                    }
+                    playbackNotifications.append(observer)
+                }
+                playbackObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+                    Task { @MainActor in
+                        guard let self, self.player?.currentItem === item else { return }
+                        switch item.status {
+                        case .readyToPlay:
+                            self.seekPlayback(id, to: self.requestedFraction)
+                            self.player?.play()
+                        case .failed:
+                            self.stopPlayback()
+                            self.problem = "The recording could not be played."
+                        default: break
+                        }
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                stopPlayback()
+                problem = "The recording could not be played."
+            }
         }
     }
 
-    func playbackFraction(for clipID: UUID) -> Double? {
-        guard playingID == clipID, let player, player.duration > 0 else { return nil }
-        return player.currentTime / player.duration
+    func playbackFraction(for id: PlaybackID) -> Double? {
+        guard playingID == id else { return nil }
+        guard let player, let duration = player.currentItem?.duration.seconds, duration.isFinite, duration > 0,
+              player.currentTime().seconds.isFinite else { return requestedFraction }
+        return min(1, max(0, player.currentTime().seconds / duration))
     }
 
-    func seekPlayback(_ clipID: UUID, to fraction: Double) {
-        guard playingID == clipID, let player else { return }
-        player.currentTime = min(fraction * player.duration, max(0, player.duration - 0.01))
+    func seekPlayback(_ id: PlaybackID, to fraction: Double) {
+        guard playingID == id else { return }
+        requestedFraction = min(1, max(0, fraction))
+        guard let player, let item = player.currentItem, item.status == .readyToPlay,
+              item.duration.seconds.isFinite, item.duration.seconds > 0 else { return }
+        let time = min(requestedFraction * item.duration.seconds, max(0, item.duration.seconds - 0.01))
+        player.seek(to: CMTime(seconds: time, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func audioURL(for clip: SoundClip, in night: Night) -> URL? {
@@ -378,7 +417,7 @@ final class SessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
         let sessions = nights
         if let cutoff, let playingID, sessions.contains(where: {
-            !$0.needsAnalysis && $0.endedAt <= cutoff && ($0.id == playingID || $0.clips.contains { $0.id == playingID })
+            !$0.needsAnalysis && $0.endedAt <= cutoff && $0.id == playingID.nightID
         }) { stopPlayback() }
         do {
             storageBytes = try await Task.detached(priority: .utility) {
@@ -401,25 +440,15 @@ final class SessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func stopPlayback() {
-        guard let player else { return }
-        player.stop()
-        self.player = nil
+        guard playingID != nil else { return }
+        playbackTask?.cancel()
+        playbackTask = nil
+        playbackObservation = nil
+        for observer in playbackNotifications { NotificationCenter.default.removeObserver(observer) }
+        playbackNotifications.removeAll()
+        player?.pause()
+        player = nil
         playingID = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in
-            // Ignore callbacks from a player that has already been replaced.
-            if self.player === player { stopPlayback() }
-        }
-    }
-
-    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        Task { @MainActor in
-            guard self.player === player else { return }
-            stopPlayback()
-            problem = "The clip could not be played."
-        }
     }
 }

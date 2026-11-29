@@ -1,10 +1,15 @@
 // Session-level measurements and the recordings behind each episode.
+import AVFoundation
 import SwiftUI
 
 private extension NightSound {
     var color: Color {
         switch self { case .snoring: accent; case .speech: .mint; case .cough: .orange }
     }
+}
+
+private extension SoundEpisode {
+    var color: Color { (labels.first ?? sound).color }
 }
 
 private func db(_ value: Double) -> String { "\(Int(value.rounded())) dBFS" }
@@ -20,16 +25,28 @@ struct SessionSoundsView: View {
         let episodes = night.episodes
         VStack(alignment: .leading, spacing: 14) {
             recordingLevels(episodes, selected: episodes.first { $0.id == selectedID })
+            episodeSection(episodes)
+        }
+        .onChange(of: selectedID) { oldID, _ in
+            if let oldID, model.playingID == .episode(night.id, oldID) { model.stopPlayback() }
+        }
+    }
+
+    private func episodeSection(_ episodes: [SoundEpisode]) -> some View {
+        let dismissedEpisodes = (night.episodeReviews ?? []).filter(\.isDismissed)
+        let dismissedClips = night.clips.filter { $0.isDismissed == true }
+        let dismissedCount = dismissedEpisodes.count + dismissedClips.count
+        return VStack(alignment: .leading, spacing: 14) {
             Text("Sound episodes").font(.headline)
             if night.needsAnalysis {
                 Text("Totals so far").font(.caption).foregroundStyle(muted)
             } else if night.options?.sounds.isEmpty == true {
                 Text("Sound detection was off for this session.").foregroundStyle(muted)
-            } else if episodes.isEmpty {
+            } else if episodes.isEmpty && dismissedCount == 0 {
                 Text("No nighttime sounds were flagged.").foregroundStyle(muted)
             }
             ForEach(NightSound.allCases, id: \.self) { sound in
-                let group = episodes.filter { $0.sound == sound }
+                let group = episodes.filter { $0.labels.contains(sound) }
                 if !group.isEmpty {
                     let seconds = group.reduce(0) { $0 + $1.detectedDuration }
                     HStack {
@@ -46,15 +63,48 @@ struct SessionSoundsView: View {
                     }.font(.subheadline)
                 }
             }
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(episodes) { episode in
+                    Divider()
                     EpisodeRow(episode: episode, night: night, expanded: Binding(
                         get: { selectedID == episode.id },
                         set: { selectedID = $0 ? episode.id : nil }
                     ), showGraph: showGraph)
                 }
             }
+            if dismissedCount > 0 {
+                Divider()
+                DisclosureGroup("Dismissed detections (\(dismissedCount))") {
+                    ForEach(dismissedEpisodes) { review in
+                        dismissedRow(review.labels.map(\.title).joined(separator: " · "), time: review.start) {
+                            var restored = review
+                            restored.isDismissed = false
+                            model.saveReview(restored, in: night.id)
+                        }
+                    }
+                    ForEach(dismissedClips) { clip in
+                        dismissedRow(clip.soundTitle, time: clip.startedAt) {
+                            model.editClip(clip.id, in: night.id) { $0.isDismissed = nil }
+                        }
+                    }
+                }
+                .font(.subheadline)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func dismissedRow(_ title: String, time: Date, restore: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title)
+            Text(time, style: .time).foregroundStyle(muted)
+            Spacer()
+            Button("Restore", action: restore)
+                .disabled(model.analyzingID == night.id)
+        }
+        .padding(.vertical, 6)
     }
 
     private func recordingLevels(_ episodes: [SoundEpisode], selected: SoundEpisode?) -> some View {
@@ -86,9 +136,9 @@ struct SessionSoundsView: View {
                     .id(Self.graphAnchor)
             }
             if let selected {
-                Label("\(selected.sound.title) · \(selected.start.formatted(date: .omitted, time: .standard)) – \(selected.end.formatted(date: .omitted, time: .standard))",
+                Label("\(selected.title) · \(selected.start.formatted(date: .omitted, time: .standard)) – \(selected.end.formatted(date: .omitted, time: .standard))",
                       systemImage: "scope")
-                    .font(.caption.monospacedDigit()).foregroundStyle(selected.sound.color)
+                    .font(.caption.monospacedDigit()).foregroundStyle(selected.color)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,8 +151,7 @@ struct SessionSoundsView: View {
     }
 
     private func timeline(_ episodes: [SoundEpisode], levels: [RecordingLevel], selected: SoundEpisode?) -> some View {
-        let playingID = model.playingID
-        return VStack {
+        VStack {
             VStack(spacing: 4) {
                 Canvas { context, size in
                     let scale = size.width / night.elapsed
@@ -115,7 +164,7 @@ struct SessionSoundsView: View {
                 }
                 .frame(height: 44)
 
-                EpisodeMarkers(episodes: episodes, playingClipID: playingID) {
+                EpisodeMarkers(episodes: episodes, playingID: model.playingID, nightID: night.id) {
                     $0.timeIntervalSince(night.startedAt) / night.elapsed
                 }
             }
@@ -123,7 +172,7 @@ struct SessionSoundsView: View {
                 if let selected {
                     EpisodeHighlight(start: selected.start.timeIntervalSince(night.startedAt) / night.elapsed,
                                      end: selected.end.timeIntervalSince(night.startedAt) / night.elapsed,
-                                     color: selected.sound.color)
+                                     color: selected.color)
                 }
             }
             HStack {
@@ -137,7 +186,8 @@ struct SessionSoundsView: View {
 
 private struct EpisodeMarkers: View {
     let episodes: [SoundEpisode]
-    var playingClipID: UUID?
+    let playingID: PlaybackID?
+    let nightID: UUID
     let fraction: (Date) -> Double
 
     var body: some View {
@@ -146,11 +196,13 @@ private struct EpisodeMarkers: View {
                 let start = fraction(episode.start) * size.width
                 let end = fraction(episode.end) * size.width
                 let width = min(size.width, max(3, end - start))
-                let lane = NightSound.allCases.firstIndex(of: episode.sound) ?? 0
-                let rect = CGRect(x: min(size.width - width, max(0, start)), y: CGFloat(lane * 8),
-                                  width: width, height: 6)
-                let playing = playingClipID.map { id in episode.clips.contains { $0.id == id } } ?? false
-                context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(playing ? .white : episode.sound.color))
+                let playing = playingID == .episode(nightID, episode.id)
+                for sound in episode.labels {
+                    let lane = NightSound.allCases.firstIndex(of: sound) ?? 0
+                    let rect = CGRect(x: min(size.width - width, max(0, start)), y: CGFloat(lane * 8),
+                                      width: width, height: 6)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(playing ? .white : sound.color))
+                }
             }
         }
         .frame(height: CGFloat(NightSound.allCases.count * 8))
@@ -168,33 +220,27 @@ private struct FullRecordingPlayer: View {
     @State private var startFraction = 0.0
     @State private var peaks: [Float]?
 
-    private var isPlaying: Bool { model.playingID == recording.id }
+    private var playbackID: PlaybackID { .full(recording.id) }
+    private var isPlaying: Bool { model.playingID == playbackID }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Full recording").font(.subheadline.weight(.semibold))
             TimelineView(.animation(minimumInterval: 0.25, paused: !isPlaying)) { _ in
-                let progress = model.playbackFraction(for: recording.id) ?? startFraction
+                let progress = model.playbackFraction(for: playbackID) ?? startFraction
                 let time = night.recordingTime(at: progress).formatted(date: .omitted, time: .standard)
                 VStack(spacing: 4) {
-                    Group {
-                        if let peaks {
-                            WaveformSlider(peaks: peaks, progress: progress, positionLabel: time, seek: seek)
-                        } else {
-                            Slider(value: Binding(get: { progress }, set: seek))
-                                .accessibilityLabel("Playback position")
-                                .accessibilityValue(time)
+                    WaveformSlider(peaks: peaks ?? [], progress: progress, positionLabel: time, seek: seek)
+                        .overlay {
+                            if let selected {
+                                EpisodeHighlight(start: night.recordingFraction(at: selected.start),
+                                                 end: night.recordingFraction(at: selected.end),
+                                                 color: selected.color)
+                            }
                         }
-                    }
-                    .overlay {
-                        if let selected {
-                            EpisodeHighlight(start: night.recordingFraction(at: selected.start),
-                                             end: night.recordingFraction(at: selected.end),
-                                             color: selected.sound.color)
-                        }
-                    }
                     if !episodes.isEmpty {
-                        EpisodeMarkers(episodes: episodes, fraction: night.recordingFraction(at:))
+                        EpisodeMarkers(episodes: episodes, playingID: model.playingID, nightID: night.id,
+                                       fraction: night.recordingFraction(at:))
                     }
                     HStack {
                         Text(night.recordingTime(at: 0), style: .time)
@@ -206,11 +252,11 @@ private struct FullRecordingPlayer: View {
                     HStack(spacing: 8) {
                         Button {
                             if isPlaying {
-                                startFraction = model.playbackFraction(for: recording.id) ?? progress
+                                startFraction = model.playbackFraction(for: playbackID) ?? progress
                                 model.stopPlayback()
                             } else {
-                                model.play(recording, in: night, from: startFraction)
-                                if isPlaying { startFraction = 0 }
+                                model.play(playbackID, from: startFraction) { AVPlayerItem(url: url) }
+                                startFraction = 0
                             }
                         } label: {
                             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
@@ -239,7 +285,7 @@ private struct FullRecordingPlayer: View {
             }
             // Older archives can have audio without saved level measurements.
             let reader = Task.detached(priority: .utility) {
-                try? ClipWaveform.read(from: url, overview: true)
+                try? ClipWaveform.overview(from: url)
             }
             let values = await withTaskCancellationHandler {
                 await reader.value
@@ -253,7 +299,7 @@ private struct FullRecordingPlayer: View {
     private func seek(_ fraction: Double) {
         let position = min(1, max(0, fraction))
         if isPlaying {
-            model.seekPlayback(recording.id, to: position)
+            model.seekPlayback(playbackID, to: position)
         } else {
             startFraction = position
         }
@@ -289,60 +335,170 @@ private struct EpisodeRow: View {
     @Binding var expanded: Bool
     let showGraph: () -> Void
 
+    @EnvironmentObject private var model: SessionModel
+    @State private var startFraction = 0.0
+    @State private var editingLabels = false
+
+    private var playbackID: PlaybackID { .episode(night.id, episode.id) }
+    private var isPlaying: Bool { model.playingID == playbackID }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation { expanded.toggle() }
-            } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(episode.sound.title).font(.headline)
-                        Text("\(episode.start.formatted(date: .omitted, time: .standard)) · ~\(durationText(episode.duration))")
-                            .font(.caption).foregroundStyle(muted)
-                    }
-                    Spacer()
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.footnote.weight(.semibold)).foregroundStyle(accent)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            if expanded {
-                VStack(alignment: .leading, spacing: 10) {
-                    if night.duration > 0 {
-                        Button("Show on recording graph", systemImage: "scope", action: showGraph)
-                            .foregroundStyle(episode.sound.color)
-                    }
-                    if let levels = night.levels {
-                        let starts = Set(episode.clips.map(\.startedAt))
-                        let source = levels.filter { starts.contains($0.start) }
-                        if let peak = source.map(\.peak).max() {
-                            let average = RecordingLevel.average(source)
-                            Text("Source clips · \(db(average)) average · \(db(RecordingLevel.decibels(peak * peak))) peak")
-                            let nearby = levels.filter {
-                                ($0.start < episode.start && $0.start >= episode.start.addingTimeInterval(-60)
-                                || $0.start >= episode.end && $0.start < episode.end.addingTimeInterval(60))
-                                && !starts.contains($0.start)
-                            }.map(\.power).sorted()
-                            if !nearby.isEmpty {
-                                let delta = Int((average - RecordingLevel.percentile(nearby, 0.1)).rounded())
-                                Text("\(abs(delta)) dB \(delta >= 0 ? "above" : "below") nearby background")
+        let parts = AudioExcerpt.parts(for: episode, in: night) { model.audioURL(for: $0, in: night) }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if parts.isEmpty {
+                    Image(systemName: "waveform.slash")
+                        .foregroundStyle(muted)
+                        .frame(width: 44, height: 44)
+                        .accessibilityLabel("Audio unavailable")
+                } else {
+                    Button {
+                        if isPlaying {
+                            model.stopPlayback()
+                            startFraction = 0
+                        } else {
+                            expanded = true
+                            model.play(playbackID, from: startFraction) {
+                                AVPlayerItem(asset: try await AudioExcerpt.composition(parts))
                             }
+                            startFraction = 0
                         }
+                    } label: {
+                        Image(systemName: isPlaying ? "stop.circle.fill" : "play.circle.fill")
+                            .font(.title).foregroundStyle(isPlaying ? playbackColor : accent)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
-                    ForEach(episode.clips) { ClipRow(clip: $0, night: night) }
-                }.font(.footnote)
+                    .accessibilityLabel(isPlaying ? "Stop episode" : "Play \(episode.title) episode")
+                    .disabled(model.startedAt != nil || model.isBusy || model.managingAudio)
+                }
+
+                Button {
+                    withAnimation { expanded.toggle() }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(episode.title).font(.subheadline.weight(.semibold))
+                            Text("\(episode.start.formatted(date: .omitted, time: .standard)) · ~\(durationText(episode.duration))")
+                                .font(.caption.monospacedDigit()).foregroundStyle(muted)
+                        }
+                        Spacer()
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(accent)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            }
+            if expanded {
+                if parts.isEmpty {
+                    Text("Audio unavailable").font(.footnote).foregroundStyle(muted)
+                } else {
+                    EpisodeWaveform(parts: parts, episodeDuration: episode.duration, playbackID: playbackID,
+                                    startFraction: $startFraction)
+                        .disabled(model.startedAt != nil || model.isBusy || model.managingAudio)
+                }
+                HStack(spacing: 10) {
+                    if let delta = backgroundDifference {
+                        Text(delta == 0 ? "Same level as nearby background"
+                             : "\(abs(delta)) dB \(delta > 0 ? "above" : "below") nearby background")
+                            .font(.footnote).foregroundStyle(muted)
+                    }
+                    Spacer(minLength: 0)
+                    Menu {
+                        Button("Edit labels", systemImage: "tag") { editingLabels = true }
+                            .disabled(model.analyzingID == night.id)
+                        if night.duration > 0 {
+                            Button("Show on recording", systemImage: "scope", action: showGraph)
+                        }
+                        Divider()
+                        Button("Dismiss episode", systemImage: "eye.slash") {
+                            var review = currentReview
+                            review.isDismissed = true
+                            if model.saveReview(review, in: night.id) { expanded = false }
+                        }
+                        .disabled(model.analyzingID == night.id)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .foregroundStyle(accent)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Episode options")
+                }
             }
         }
-        .padding(12)
-        .background(surface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            if expanded {
-                RoundedRectangle(cornerRadius: 14).strokeBorder(episode.sound.color.opacity(0.7))
-                    .allowsHitTesting(false)
+        .padding(.vertical, 6)
+        .buttonStyle(.plain)
+        .sheet(isPresented: $editingLabels) {
+            EpisodeLabelEditor(labels: episode.labels) { labels in
+                var review = currentReview
+                review.labels = labels
+                return model.saveReview(review, in: night.id)
             }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var currentReview: EpisodeReview {
+        episode.review ?? EpisodeReview(sound: episode.sound, start: episode.start, end: episode.end,
+                                        labels: episode.labels, isDismissed: false)
+    }
+
+    private var backgroundDifference: Int? {
+        guard let levels = night.levels else { return nil }
+        let starts = Set(episode.clips.map(\.startedAt))
+        let source = levels.filter { starts.contains($0.start) }
+        guard !source.isEmpty else { return nil }
+        let nearby = levels.filter {
+            ($0.start < episode.start && $0.start >= episode.start.addingTimeInterval(-60)
+             || $0.start >= episode.end && $0.start < episode.end.addingTimeInterval(60))
+                && !starts.contains($0.start)
+        }.map(\.power).sorted()
+        guard !nearby.isEmpty else { return nil }
+        return Int((RecordingLevel.average(source) - RecordingLevel.percentile(nearby, 0.1)).rounded())
+    }
+}
+
+private struct EpisodeWaveform: View {
+    let parts: [AudioExcerpt]
+    let episodeDuration: Double
+    let playbackID: PlaybackID
+    @Binding var startFraction: Double
+    @EnvironmentObject private var model: SessionModel
+    @State private var peaks: [Float]?
+    @State private var waveformFailed = false
+
+    var body: some View {
+        let duration = parts.reduce(0) { $0 + $1.duration }
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: model.playingID != playbackID)) { _ in
+            let progress = model.playbackFraction(for: playbackID) ?? startFraction
+            VStack(spacing: 4) {
+                WaveformSlider(peaks: peaks ?? [], progress: progress,
+                               positionLabel: "\(durationText(progress * duration)) of \(durationText(duration))") { fraction in
+                    if model.playingID == playbackID {
+                        model.seekPlayback(playbackID, to: fraction)
+                    } else {
+                        startFraction = fraction
+                    }
+                }
+                HStack {
+                    Text(durationText(progress * duration))
+                    Spacer()
+                    if peaks == nil { Text(waveformFailed ? "Waveform unavailable" : "Loading waveform…") }
+                    Spacer()
+                    Text(episodeDuration - duration >= 0.5 ? "\(durationText(duration)) available" : durationText(duration))
+                }
+                .font(.caption.monospacedDigit()).foregroundStyle(muted)
+            }
+        }
+        .task(id: parts) {
+            peaks = nil
+            waveformFailed = false
+            let reader = Task.detached(priority: .utility) { try? ClipWaveform.read(parts) }
+            let values = await withTaskCancellationHandler { await reader.value } onCancel: { reader.cancel() }
+            guard !Task.isCancelled else { return }
+            peaks = values
+            waveformFailed = values == nil
         }
     }
 }
