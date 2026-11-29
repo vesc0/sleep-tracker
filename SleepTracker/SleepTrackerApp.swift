@@ -183,14 +183,14 @@ struct SoundCountValue: View {
         Text(showUnit ? "\(count) \(unit)" : String(count))
             .bold()
             .monospacedDigit()
-            .foregroundStyle(night.needsAnalysis ? muted : Self.color(for: count))
+            .foregroundStyle(night.needsAnalysis ? muted : Self.color(for: Double(count)))
             .accessibilityLabel(night.needsAnalysis ? "\(count) \(unit) so far, analysis pending" : "\(count) \(unit)")
     }
 
-    static func color(for count: Int) -> Color {
+    static func color(for count: Double) -> Color {
         switch count {
         case 0: .green
-        case 1...5: .yellow
+        case 0...5: .yellow
         default: .red
         }
     }

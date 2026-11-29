@@ -59,6 +59,10 @@ struct TrendNight: Identifiable {
     }
 }
 
+private extension Array where Element == Double {
+    var mean: Double? { isEmpty ? nil : reduce(0, +) / Double(count) }
+}
+
 struct TrendsView: View {
     let sessions: [Night]
     let openSession: (Night) -> Void
@@ -124,9 +128,9 @@ struct TrendsView: View {
         let average = tracked.reduce(0) { $0 + $1.duration } / Double(tracked.count)
 
         return trendCard("Sleep duration", help: "Duration uses the recorded session length. The dashed line shows the average across tracked nights. Under 6 hours is red, 6 to under 7 is yellow, and 7 or more is green.") {
-            SleepDurationValue(seconds: average).font(.title)
-            Text("Average from recorded sessions · \(tracked.count) of \(days) nights")
-                .font(.subheadline).foregroundStyle(muted)
+            averageRow("Avg. · \(tracked.count)/\(days) nights") {
+                SleepDurationValue(seconds: average).font(.title)
+            }
 
             Chart {
                 ForEach(nights.indices, id: \.self) { index in
@@ -161,28 +165,37 @@ struct TrendsView: View {
 
     private func soundsCard(_ nights: [TrendNight]) -> some View {
         let counts = nights.map { $0.episodeCount(for: sound) }
-        let maximum = max(1, counts.compactMap { $0 }.max() ?? 0)
+        let analyzed = counts.compactMap { $0 }
+        let maximum = max(1, analyzed.max() ?? 0)
 
-        return trendCard("Nighttime sounds", help: "Only analyzed sessions count. Dismissed clips are excluded. Each bar counts the detected episodes that night. Green means zero, yellow means one to five, and red means six or more.") {
-            Picker("Sound type", selection: $sound) {
-                Text("All sounds").tag(nil as NightSound?)
-                ForEach(NightSound.allCases, id: \.self) { sound in
-                    Text(sound.title).tag(Optional(sound))
+        return trendCard("Nighttime sounds", help: "Bars count detected episodes for the selected sound. The dashed line shows the average per analyzed night, including nights with zero episodes. Dismissed clips are excluded. Zero is green. Values above zero through five are yellow. Values above five are red.", headerAction: {
+            Menu {
+                Picker("Sound type", selection: $sound) {
+                    Text("All sounds").tag(nil as NightSound?)
+                    ForEach(NightSound.allCases, id: \.self) { sound in
+                        Text(sound.title).tag(Optional(sound))
+                    }
                 }
+            } label: {
+                Image(systemName: sound == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    .foregroundStyle(sound == nil ? muted : accent)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
             }
-            .pickerStyle(.menu)
-            .tint(accent)
-
-            if counts.allSatisfy({ $0 == nil }) {
-                Text("No analyzed nights for this sound selection.")
-                    .font(.subheadline).foregroundStyle(muted)
-            } else {
-                Text("Detected episodes per night")
-                    .font(.subheadline).foregroundStyle(muted)
+            .accessibilityLabel("Filter sounds")
+            .accessibilityValue(sound?.title ?? "All sounds")
+        }) {
+            if let average = analyzed.map(Double.init).mean {
+                let metric = sound.map { "Avg./night · \($0.title)" } ?? "Avg. episodes/night"
+                averageRow("\(metric) · \(analyzed.count)/\(days) nights") {
+                    Text(average, format: .number.precision(.fractionLength(0...2)))
+                        .font(.title.bold()).monospacedDigit()
+                        .foregroundStyle(SoundCountValue.color(for: average))
+                }
                 Chart {
                     ForEach(nights.indices, id: \.self) { index in
                         if let count = counts[index] {
-                            let color = SoundCountValue.color(for: count)
+                            let color = SoundCountValue.color(for: Double(count))
                                 .opacity(selection?.chart != .sounds || selection?.day == index ? 1 : 0.45)
                             if count > 0 {
                                 nightBar(at: index, value: Double(count), axis: "Episodes")
@@ -197,6 +210,10 @@ struct TrendsView: View {
                             }
                         }
                     }
+                    RuleMark(y: .value("Average episodes per night", average))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .foregroundStyle(muted)
+                        .accessibilityHidden(true)
                 }
                 .chartYScale(domain: 0...Double(maximum) * 1.1)
                 .chartYAxis { AxisMarks(values: .stride(by: max(1, ceil(Double(maximum) / 4)))) }
@@ -204,6 +221,9 @@ struct TrendsView: View {
                 if let selection, selection.chart == .sounds, nights.indices.contains(selection.day) {
                     sessionLinks(for: nights[selection.day])
                 }
+            } else {
+                Text("No analyzed nights · \(sound?.title ?? "All sounds")")
+                    .font(.subheadline).foregroundStyle(muted)
             }
         }
     }
@@ -216,12 +236,9 @@ struct TrendsView: View {
                     .font(.subheadline).foregroundStyle(muted)
             } else {
                 let average = ratings.reduce(0, +) / Double(ratings.count)
-                HStack(spacing: 4) {
-                    RestedScore(value: average, showDecimal: true)
-                    Text("average · \(ratings.count) rated nights").foregroundStyle(muted)
+                averageRow("Avg. · \(ratings.count) rated nights") {
+                    RestedScore(value: average, showDecimal: true, valueFont: .title, showScale: false)
                 }
-                .font(.subheadline)
-                .accessibilityElement(children: .combine)
                 Chart {
                     ForEach(nights.indices, id: \.self) { index in
                         if let rating = nights[index].restedRating {
@@ -245,6 +262,16 @@ struct TrendsView: View {
         }
     }
 
+    private func averageRow<Value: View>(_ description: String, @ViewBuilder value: () -> Value) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            value().fixedSize(horizontal: true, vertical: false)
+            Text(description).foregroundStyle(muted)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+    }
+
     private func timingCard(_ nights: [TrendNight]) -> some View {
         let sessions = nights.flatMap(\.sessions)
         let starts = sessions.map { timingHour($0.startedAt, relativeTo: $0.startedAt) }
@@ -256,51 +283,104 @@ struct TrendsView: View {
         let lower = floor((bounds.min() ?? 20) / 2) * 2 - 0.5
         let upper = ceil((bounds.max() ?? 32) / 2) * 2 + 0.5
 
-        return trendCard("Bedtime consistency", help: "Circles show when recording started and diamonds show when it ended. Dashed lines show your goals when enabled. Later times appear higher as the night progresses through midnight. You can edit your goals in Settings under Sleep Schedule.") {
+        let bedtimes = nights.compactMap { $0.sessions.map(\.startedAt).min() }
+        let wakeTimes = nights.compactMap { night -> Double? in
+            guard let first = night.sessions.map(\.startedAt).min(),
+                  let last = night.sessions.map(\.endedAt).max() else { return nil }
+            return timingHour(last, relativeTo: first)
+        }
+
+        let averageBedtime = bedtimes.map { timingHour($0, relativeTo: $0) }.mean.map { ($0 * 60).rounded() / 60 }
+        let averageWakeUp = wakeTimes.mean.map { ($0 * 60).rounded() / 60 }
+        let guideMinute: Int? = if !sleepSchedule.enabled, let averageBedtime, let averageWakeUp {
+            Int(((averageBedtime + averageWakeUp) / 2).rounded()) * 60
+        } else { nil }
+        let goalStroke = StrokeStyle(lineWidth: 1)
+        let averageStroke = StrokeStyle(lineWidth: 1.5, dash: [4, 4])
+
+        let bedtimeMinutes = [averageBedtime, sleepSchedule.enabled ? goal : nil]
+            .compactMap { $0 }.map { Int(($0 * 60).rounded()) }
+        let wakeMinutes = [averageWakeUp, sleepSchedule.enabled ? wakeGoalHour : nil]
+            .compactMap { $0 }.map { Int(($0 * 60).rounded()) }
+        let axisMinutes = Set(bedtimeMinutes + wakeMinutes + [guideMinute].compactMap { $0 })
+        let timeLabels = axisMinutes.sorted(by: >).compactMap { minute -> TimingAxisLabel? in
+            guard let time = localCalendar.clockTime(minutes: minute % 1440) else { return nil }
+            let isBedtime = bedtimeMinutes.contains(minute)
+            let isWakeUp = wakeMinutes.contains(minute)
+            let isGuide = !isBedtime && !isWakeUp
+            let color = isBedtime == isWakeUp ? muted : (isBedtime ? accent : Color.mint)
+            return TimingAxisLabel(minute: minute, time: time, color: color, isGuide: isGuide)
+        }
+
+        return trendCard("Bedtime consistency", help: "Circles show when recording started and diamonds show when it ended. Dashed lines show the averages. Each night contributes its first recording start and last recording end. Solid lines show your goals when enabled in Settings under Sleep Schedule. Later times appear higher as the night progresses through midnight.") {
             if sessions.isEmpty {
                 Text("Record a session to see start and end times.")
                     .font(.subheadline).foregroundStyle(muted)
             } else {
-                HStack {
-                    Label("Session start", systemImage: "circle.fill").foregroundStyle(accent)
-                    Label("Session end", systemImage: "diamond.fill").foregroundStyle(.mint)
+                let bedtime = timingAverage("Bedtime", symbol: "circle.fill", color: accent,
+                                            hours: averageBedtime)
+                let wakeUp = timingAverage("Wake-up", symbol: "diamond.fill", color: .mint, hours: averageWakeUp)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        Text("Avg.").foregroundStyle(muted)
+                        bedtime
+                        wakeUp
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Avg.").foregroundStyle(muted)
+                        bedtime
+                        wakeUp
+                    }
                 }
-                .font(.caption)
+                .font(.subheadline)
                 Chart {
+                    if sleepSchedule.enabled {
+                        RuleMark(y: .value("Bedtime goal", goal))
+                            .lineStyle(goalStroke)
+                            .foregroundStyle(accent.opacity(0.55))
+                        RuleMark(y: .value("Wake-up goal", wakeGoalHour))
+                            .lineStyle(goalStroke)
+                            .foregroundStyle(Color.mint.opacity(0.55))
+                    }
+                    if let averageBedtime {
+                        RuleMark(y: .value("Average bedtime", averageBedtime))
+                            .lineStyle(averageStroke)
+                            .foregroundStyle(accent)
+                    }
+                    if let averageWakeUp {
+                        RuleMark(y: .value("Average wake-up", averageWakeUp))
+                            .lineStyle(averageStroke)
+                            .foregroundStyle(Color.mint)
+                    }
                     ForEach(nights.indices, id: \.self) { index in
                         ForEach(nights[index].sessions) { session in
                             PointMark(x: .value("Night", Double(index)),
-                                      y: .value("Session start", timingHour(session.startedAt, relativeTo: session.startedAt)))
+                                      y: .value("Bedtime", timingHour(session.startedAt, relativeTo: session.startedAt)))
                                 .foregroundStyle(accent)
                                 .accessibilityValue(session.startedAt.formatted(date: .omitted, time: .shortened))
                             PointMark(x: .value("Night", Double(index)),
-                                      y: .value("Session end", timingHour(session.endedAt, relativeTo: session.startedAt)))
+                                      y: .value("Wake-up", timingHour(session.endedAt, relativeTo: session.startedAt)))
                                 .symbol(.diamond)
                                 .foregroundStyle(Color.mint)
                                 .accessibilityValue(session.endedAt.formatted(date: .omitted, time: .shortened))
                         }
                     }
-                    if sleepSchedule.enabled {
-                        RuleMark(y: .value("Bedtime goal", goal))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                            .foregroundStyle(accent.opacity(0.7))
-                        RuleMark(y: .value("Wake-up goal", wakeGoalHour))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                            .foregroundStyle(Color.mint.opacity(0.7))
-                    }
                 }
                 .chartYScale(domain: lower...upper)
-                .chartYAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                        AxisGridLine()
-                        if let hour = value.as(Double.self), let time = localCalendar.clockTime(minutes: Int((hour * 60).rounded()) % 1440) {
-                            AxisValueLabel { Text(time, format: .dateTime.hour().minute()) }
-                        }
-                    }
-                }
+                .modifier(TimingAxis(labels: timeLabels))
                 .modifier(NightChartAxis(nights: nights))
             }
         }
+    }
+
+    private func timingAverage(_ label: String, symbol: String, color: Color, hours: Double?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Label(label, systemImage: symbol).foregroundStyle(color)
+            if let hours, let time = localCalendar.clockTime(minutes: Int((hours * 60).rounded()) % 1440) {
+                Text(time, style: .time).fontWeight(.semibold).monospacedDigit()
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func timingHour(_ time: Date, relativeTo start: Date) -> Double {
@@ -317,62 +397,91 @@ struct TrendsView: View {
         let tagged = checkedIn.filter { $0.tags.contains(comparisonTag) }
         let other = checkedIn.filter { !$0.tags.contains(comparisonTag) }
 
-        return trendCard("Compare tags", help: "Includes nights with a rating, notes, or tags. Compare nights with and without the selected tag. Duration uses recorded sessions, rested averages use ratings you entered, and sound rates use analyzed sessions. Hourly rates are green at zero, yellow through 0.625, and red above that.") {
+        return trendCard("Compare tags", help: "Only nights with a check-in are included. Each row shows a nightly average. Episodes per hour uses analyzed nights, and sleep rating uses rated nights. Percentages show how much higher or lower the with-tag average is compared with the without-tag average. A percentage needs data in both groups and a nonzero without-tag average. Hourly rates are green at zero, yellow through 0.625, and red above that.") {
             Picker("Tag", selection: $comparisonTag) {
                 ForEach(NightTag.allCases) { tag in Text(tag.rawValue).tag(tag) }
             }
             .pickerStyle(.menu)
-            comparisonRow("With tag", nights: tagged)
-            comparisonRow("Without tag", nights: other)
+
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow(alignment: .bottom) {
+                    Text("Avg.").foregroundStyle(muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    comparisonHeading("With tag", count: tagged.count)
+                    comparisonHeading("Without tag", count: other.count)
+                        .padding(.trailing, 14)
+                }
+                Divider()
+                comparisonRow("Sleep duration", tagged: tagged.map(\.duration), other: other.map(\.duration)) {
+                    SleepDurationValue(seconds: $0)
+                }
+                Divider()
+                comparisonRow("Episodes/hr", tagged: tagged.compactMap(\.soundRate),
+                              other: other.compactMap(\.soundRate), countLabel: "analyzed") { rate in
+                    Text(rate, format: .number.precision(.fractionLength(2)))
+                        .bold().monospacedDigit().foregroundStyle(soundRateColor(rate))
+                }
+                Divider()
+                comparisonRow("Sleep rating", tagged: tagged.compactMap(\.restedRating),
+                              other: other.compactMap(\.restedRating), countLabel: "rated") {
+                    RestedScore(value: $0, showDecimal: true, showScale: false)
+                }
+            }
+            .font(.subheadline)
         }
     }
 
-    private func comparisonRow(_ label: String, nights: [TrendNight]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("\(label) · \(nights.count) nights").font(.subheadline.weight(.semibold))
-            if !nights.isEmpty {
-                let average = nights.reduce(0) { $0 + $1.duration } / Double(nights.count)
-                let ratings = nights.compactMap(\.restedRating)
-                HStack(spacing: 4) {
-                    SleepDurationValue(seconds: average)
-                    Text("average duration").foregroundStyle(muted)
+    private func comparisonHeading(_ title: String, count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).fontWeight(.semibold)
+            Text(count == 1 ? "1 night" : "\(count) nights").font(.caption).foregroundStyle(muted)
+        }
+    }
+
+    private func comparisonRow<Value: View>(_ title: String, tagged: [Double], other: [Double],
+                                            countLabel: String? = nil, @ViewBuilder value: (Double) -> Value) -> some View {
+        let baseline = other.mean
+        return GridRow(alignment: .top) {
+            Text(title)
+            VStack(alignment: .leading, spacing: 3) {
+                comparisonValue(tagged, countLabel: countLabel, value: value)
+                if let average = tagged.mean, let baseline, baseline > 0 {
+                    let change = (average - baseline) / baseline
+                    Text(change, format: .percent.precision(.fractionLength(0...1)).sign(strategy: .always(includingZero: false)))
+                        .font(.caption.weight(.semibold)).foregroundStyle(muted)
                 }
-                .font(.subheadline)
-                .accessibilityElement(children: .combine)
-                let soundRates = nights.compactMap { $0.soundRate }
-                if !soundRates.isEmpty {
-                    let averageRate = soundRates.reduce(0, +) / Double(soundRates.count)
-                    HStack(spacing: 4) {
-                        Text(averageRate, format: .number.precision(.fractionLength(2)))
-                            .bold()
-                            .monospacedDigit()
-                            .foregroundStyle(soundRateColor(averageRate))
-                        Text("episodes/hr · \(soundRates.count) analyzed").foregroundStyle(muted)
-                    }
-                    .font(.subheadline)
-                    .accessibilityElement(children: .combine)
+            }
+            comparisonValue(other, countLabel: countLabel, value: value)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func comparisonValue<Value: View>(_ values: [Double], countLabel: String?,
+                                              @ViewBuilder value: (Double) -> Value) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let average = values.mean {
+                value(average)
+                if let countLabel {
+                    Text("\(values.count) \(countLabel)").font(.caption).foregroundStyle(muted)
                 }
-                if !ratings.isEmpty {
-                    let rested = ratings.reduce(0, +) / Double(ratings.count)
-                    HStack(spacing: 4) {
-                        RestedScore(value: rested, showDecimal: true)
-                        Text("rested · \(ratings.count) rated").foregroundStyle(muted)
-                    }
-                    .font(.subheadline)
-                    .accessibilityElement(children: .combine)
-                }
+            } else {
+                Text("—").foregroundStyle(muted).accessibilityLabel("No data")
             }
         }
     }
 
-    private func trendCard<Content: View>(
-        _ title: String, help: String, @ViewBuilder content: () -> Content
+    private func trendCard<HeaderAction: View, Content: View>(
+        _ title: String, help: String, @ViewBuilder headerAction: () -> HeaderAction = { EmptyView() },
+        @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                TrendInfoButton(title: title, help: help)
+                HStack(spacing: 0) {
+                    headerAction()
+                    TrendInfoButton(title: title, help: help)
+                }
             }
             content()
         }
@@ -448,14 +557,20 @@ struct SleepDurationValue: View {
 struct RestedScore: View {
     let value: Double
     var showDecimal = false
+    var valueFont: Font?
+    var showScale = true
+    @Environment(\.font) private var inheritedFont
 
     var body: some View {
         let score = value.formatted(.number.precision(.fractionLength(showDecimal ? 1 : 0)))
-        Text("\(score)/5")
-            .bold()
-            .monospacedDigit()
-            .foregroundStyle(Self.color(for: value))
-            .accessibilityLabel("\(score) out of 5")
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(score).font(valueFont ?? inheritedFont).bold().monospacedDigit().foregroundStyle(Self.color(for: value))
+            if showScale {
+                Text("/5").fontWeight(.regular).foregroundStyle(.primary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(score) out of 5")
     }
 
     static func color(for value: Double) -> Color {
@@ -489,6 +604,94 @@ private struct TrendInfoButton: View {
         } message: {
             Text(help)
         }
+    }
+}
+
+private struct TimingAxisLabel: Identifiable {
+    let minute: Int
+    let time: Date
+    let color: Color
+    let isGuide: Bool
+
+    var id: Int { minute }
+    var hour: Double { Double(minute) / 60 }
+}
+
+private struct TimingAxis: ViewModifier {
+    let labels: [TimingAxisLabel]
+    @ScaledMetric(relativeTo: .caption2) private var rowHeight: CGFloat = 16
+
+    func body(content: Content) -> some View {
+        content
+            .chartYAxis {
+                // Reserve the width of the localized times on the trailing axis.
+                AxisMarks(position: .trailing, values: labels.map(\.hour)) { tick in
+                    if let hour = tick.as(Double.self), let label = labels.first(where: { $0.hour == hour }) {
+                        AxisValueLabel(anchor: .leading, collisionResolution: .disabled, horizontalSpacing: 8) {
+                            Text(label.time, style: .time).font(.caption2).monospacedDigit().hidden()
+                        }
+                    }
+                }
+            }
+            .chartBackground { proxy in
+                GeometryReader { area in
+                    if let anchor = proxy.plotFrame {
+                        let plot = area[anchor]
+                        let candidates = labels.compactMap { label in
+                            proxy.position(forY: label.hour).map { (label: label, y: plot.minY + $0) }
+                        }
+                        let averages = candidates.filter { !$0.label.isGuide }
+                        let rows = candidates.filter { row in
+                            guard row.label.isGuide else { return true }
+                            guard let top = averages.first, let bottom = averages.last else { return false }
+                            return row.y >= max(top.y, plot.minY + rowHeight / 2) + rowHeight
+                                && row.y <= min(bottom.y, plot.maxY - rowHeight / 2) - rowHeight
+                        }
+                        let centers = Self.labelCenters(rows.map(\.y), in: plot, rowHeight: rowHeight)
+                        ForEach(rows.indices, id: \.self) { index in
+                            let row = rows[index]
+                            let center = centers[index]
+                            if row.label.isGuide {
+                                Path { path in
+                                    path.move(to: CGPoint(x: plot.minX, y: row.y))
+                                    path.addLine(to: CGPoint(x: plot.maxX, y: row.y))
+                                }
+                                .stroke(Color.gray.opacity(0.3), lineWidth: 0.75)
+                            }
+                            if abs(center - row.y) > 1 {
+                                Path { path in
+                                    path.move(to: CGPoint(x: plot.maxX, y: row.y))
+                                    path.addLine(to: CGPoint(x: plot.maxX + 6, y: center))
+                                }
+                                .stroke(row.label.color.opacity(0.65), lineWidth: 1)
+                            }
+                            Text(row.label.time, style: .time)
+                                .font(.caption2).monospacedDigit().foregroundStyle(row.label.color)
+                                .fixedSize()
+                                .frame(height: rowHeight)
+                                .offset(x: plot.maxX + 8, y: center - rowHeight / 2)
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+    }
+
+    // Positions arrive from top to bottom. Move labels only when they collide or reach an edge.
+    static func labelCenters(_ positions: [CGFloat], in plot: CGRect, rowHeight: CGFloat) -> [CGFloat] {
+        guard !positions.isEmpty else { return [] }
+        var centers = positions
+        var next = plot.minY + rowHeight / 2
+        for i in centers.indices {
+            centers[i] = max(centers[i], next)
+            next = centers[i] + rowHeight
+        }
+        next = plot.maxY - rowHeight / 2
+        for i in centers.indices.reversed() {
+            centers[i] = min(centers[i], next)
+            next = centers[i] - rowHeight
+        }
+        return centers
     }
 }
 
