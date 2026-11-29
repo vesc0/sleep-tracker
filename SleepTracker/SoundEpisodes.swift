@@ -21,6 +21,24 @@ struct RecordingLevel: Codable {
         return decibels(levels.reduce(0) { $0 + $1.power * $1.duration } / max(duration, 1e-12))
     }
 
+    // Full audio concatenates the measured segments, leaving out recording gaps.
+    static func waveform(_ levels: [Self], bars: Int) -> [Float]? {
+        let duration = levels.reduce(0) { $0 + $1.duration }
+        guard duration > 0, bars > 0 else { return nil }
+        var peaks = Array(repeating: Float.zero, count: bars)
+        var offset = 0.0
+        for level in levels where level.duration > 0 {
+            let first = min(bars - 1, Int(offset / duration * Double(bars)))
+            offset += level.duration
+            let end = min(bars, Int(ceil(offset / duration * Double(bars))))
+            for index in first..<max(first + 1, end) {
+                peaks[index] = max(peaks[index], Float(level.peak))
+            }
+        }
+        let maximum = max(0.001, peaks.max() ?? 0)
+        return peaks.map { $0 / maximum }
+    }
+
     static func percentile(_ sorted: [Double], _ fraction: Double) -> Double {
         decibels(sorted[Int(Double(sorted.count - 1) * fraction)])
     }

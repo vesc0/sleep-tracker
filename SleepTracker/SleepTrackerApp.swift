@@ -1,6 +1,7 @@
 // App entry point and SwiftUI screens for recording and reviewing sessions.
 // The app shares one SessionModel across the Track, History, and Trends tabs.
 
+import Accelerate
 import AVFoundation
 import SwiftUI
 
@@ -115,7 +116,8 @@ struct SleepTrackerView: View {
                     } else {
                         ForEach(model.historyNights) { night in
                             Button { selectedNight = night } label: {
-                                NightRow(night: night, title: night.startedAt.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                                NightRow(night: night, title: night.startedAt.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
+                                         showsTimeRange: true)
                             }
                             .buttonStyle(.plain)
                         }
@@ -138,6 +140,7 @@ struct NightRow: View {
     @EnvironmentObject private var model: SessionModel
     let night: Night
     let title: String
+    var showsTimeRange = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -147,6 +150,9 @@ struct NightRow: View {
                 .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
+                if showsTimeRange {
+                    Text(night.timeRange).font(.subheadline.monospacedDigit()).foregroundStyle(muted)
+                }
                 if model.isSampleNight(night.id) {
                     Text("Sample session").font(.caption).foregroundStyle(muted)
                 }
@@ -197,6 +203,7 @@ private struct NightDetail: View {
     @State private var confirmDelete = false
     @State private var editingCheckIn = false
     @State private var showDismissed = false
+    @State private var showingInterruptions = false
 
     private var night: Night {
         model.historyNights.first(where: { $0.id == originalNight.id }) ?? originalNight
@@ -204,92 +211,62 @@ private struct NightDetail: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(night.startedAt.formatted(date: .complete, time: .omitted))
-                        .font(.subheadline)
-                        .foregroundStyle(muted)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        sessionSummary
+                        checkInCard
 
-                    if model.isSampleNight(night.id) {
-                        Label("Sample session · Audio unavailable", systemImage: "waveform.slash")
-                            .font(.subheadline)
-                            .foregroundStyle(muted)
-                    }
-
-                    HStack(alignment: .top, spacing: 10) {
-                        metric(label: "Sleep duration") {
-                            SleepDurationValue(seconds: night.duration)
+                        if model.analyzingID == night.id {
+                            ProgressView(value: model.analysisProgress) {
+                                Text("Analyzing recording… Keep Sleep tracker open.")
+                            } currentValueLabel: {
+                                Text(model.analysisProgress, format: .percent.precision(.fractionLength(0)))
+                                    .monospacedDigit()
+                            }
+                            .tint(accent)
+                        } else if night.needsAnalysis {
+                            Text("\(night.analysisProgress, format: .percent.precision(.fractionLength(0))) analyzed")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(muted)
+                            Button("Analyze remaining audio") { model.analyze(night.id) }
+                                .buttonStyle(.bordered)
+                                .disabled(model.startedAt != nil || model.isBusy || model.managingAudio || model.analyzingID != nil)
                         }
-                        metric(label: "Sound episodes") {
-                            SoundCountValue(night: night)
+
+                        if let problem = model.analysisProblems[night.id] {
+                            Text(problem).font(.footnote).foregroundStyle(muted)
                         }
-                    }
-                    Text("Estimated from recorded time")
-                        .font(.footnote).foregroundStyle(muted)
-                    if let full = night.fullRecording, model.audioURL(for: full, in: night) != nil {
-                        Button(model.playingID == full.id ? "Stop full recording" : "Play full recording",
-                               systemImage: model.playingID == full.id ? "stop.circle" : "play.circle") {
-                            model.play(full, in: night)
-                        }.disabled(model.startedAt != nil || model.isBusy || model.managingAudio)
-                    }
-                    ForEach(night.gaps ?? [], id: \.start) { gap in
-                        Text("\(gap.reason) · \(gap.start.formatted(date: .omitted, time: .standard)) – \((gap.end ?? night.endedAt).formatted(date: .omitted, time: .standard))")
-                            .font(.footnote).foregroundStyle(muted)
-                    }
-                    checkInCard
-                    if night.wasInterrupted {
-                        Label("Listening ended early. This session may be incomplete.", systemImage: "exclamationmark.circle")
-                            .foregroundStyle(muted)
-                            .font(.subheadline)
-                    }
 
-                    if model.analyzingID == night.id {
-                        ProgressView(value: model.analysisProgress) {
-                            Text("Analyzing recording… Keep Sleep tracker open.")
-                        } currentValueLabel: {
-                            Text(model.analysisProgress, format: .percent.precision(.fractionLength(0)))
-                                .monospacedDigit()
+                        SessionSoundsView(night: night) {
+                            withAnimation { proxy.scrollTo(SessionSoundsView.graphAnchor, anchor: .center) }
                         }
-                        .tint(accent)
-                    } else if night.needsAnalysis {
-                        Text("\(night.analysisProgress, format: .percent.precision(.fractionLength(0))) analyzed")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(muted)
-                        Button("Analyze remaining audio") { model.analyze(night.id) }
-                            .buttonStyle(.bordered)
-                            .disabled(model.startedAt != nil || model.isBusy || model.managingAudio || model.analyzingID != nil)
-                    }
-
-                    if let problem = model.analysisProblems[night.id] {
-                        Text(problem).font(.footnote).foregroundStyle(muted)
-                    }
-
-                    SessionSoundsView(night: night)
-                    if night.activeClips.count < night.clips.count {
-                        DisclosureGroup("Dismissed clips (\(night.clips.count - night.activeClips.count))", isExpanded: $showDismissed) {
-                            ForEach(night.clips.filter { $0.isDismissed == true }) { clip in
-                                HStack {
-                                    Text(clip.soundTitle)
-                                    Text(clip.startedAt, style: .time).foregroundStyle(muted)
-                                    Spacer()
-                                    Button("Restore") {
-                                        model.editClip(clip.id, in: night.id) { $0.isDismissed = nil }
+                        if night.activeClips.count < night.clips.count {
+                            DisclosureGroup("Dismissed clips (\(night.clips.count - night.activeClips.count))", isExpanded: $showDismissed) {
+                                ForEach(night.clips.filter { $0.isDismissed == true }) { clip in
+                                    HStack {
+                                        Text(clip.soundTitle)
+                                        Text(clip.startedAt, style: .time).foregroundStyle(muted)
+                                        Spacer()
+                                        Button("Restore") {
+                                            model.editClip(clip.id, in: night.id) { $0.isDismissed = nil }
+                                        }
+                                        .disabled(model.analyzingID == night.id)
                                     }
-                                    .disabled(model.analyzingID == night.id)
+                                    .padding(.vertical, 6)
                                 }
-                                .padding(.vertical, 6)
                             }
                         }
+                        if !model.isSampleNight(night.id), model.startedAt != nil, !night.activeClips.isEmpty {
+                            Text("Clips are available to play after the current session ends.")
+                                .font(.footnote)
+                                .foregroundStyle(muted)
+                        }
                     }
-                    if !model.isSampleNight(night.id), model.startedAt != nil, !night.activeClips.isEmpty {
-                        Text("Clips are available to play after the current session ends.")
-                            .font(.footnote)
-                            .foregroundStyle(muted)
-                    }
+                    .padding(24)
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity, alignment: .top)
                 }
-                .padding(24)
-                .frame(maxWidth: 520)
-                .frame(maxWidth: .infinity, alignment: .top)
             }
             .background(nightBackground.ignoresSafeArea())
             .navigationTitle("Session")
@@ -310,6 +287,9 @@ private struct NightDetail: View {
                 NightCheckInEditor(initial: night.checkIn ?? NightCheckIn()) { checkIn in
                     model.editNight(night.id) { $0.checkIn = checkIn }
                 }
+            }
+            .sheet(isPresented: $showingInterruptions) {
+                InterruptionReport(gaps: night.gaps ?? [])
             }
             .confirmationDialog("Delete this session and its clips?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete session", role: .destructive) {
@@ -350,15 +330,92 @@ private struct NightDetail: View {
         .background(surface, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func metric<Value: View>(label: String, @ViewBuilder value: () -> Value) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            value().font(.title2.weight(.semibold).monospacedDigit())
-            Text(label).font(.subheadline).foregroundStyle(muted)
+    private var sessionSummary: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Summary").font(.headline)
+            Text(night.startedAt.formatted(date: .complete, time: .omitted))
+                .font(.subheadline).foregroundStyle(muted)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 20) { summaryMetrics }
+                VStack(alignment: .leading, spacing: 8) { summaryMetrics }
+            }
+            Label(night.timeRange, systemImage: "clock")
+                .font(.footnote.monospacedDigit()).foregroundStyle(muted)
+
+            if model.isSampleNight(night.id) {
+                Label("Sample session · Audio unavailable", systemImage: "waveform.slash")
+                    .font(.footnote).foregroundStyle(muted)
+            }
+            if let gaps = night.gaps, !gaps.isEmpty {
+                Button {
+                    showingInterruptions = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("\(gaps.count) \(gaps.count == 1 ? "interruption" : "interruptions")")
+                        Image(systemName: "info.circle")
+                    }
+                    .font(.subheadline)
+                    .padding(.vertical, 6)
+                }
+                .accessibilityHint("Shows the timing and reason for each interruption")
+            }
+            if night.wasInterrupted {
+                Label("Listening ended early. This session may be incomplete.", systemImage: "exclamationmark.circle")
+                    .font(.footnote).foregroundStyle(muted)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder private var summaryMetrics: some View {
+        summaryMetric("Sleep duration") { SleepDurationValue(seconds: night.duration) }
+        summaryMetric("Sound episodes") { SoundCountValue(night: night) }
+    }
+
+    private func summaryMetric<Value: View>(_ title: String, @ViewBuilder value: () -> Value) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline)
+            value().font(.system(.largeTitle, design: .rounded))
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct InterruptionReport: View {
+    let gaps: [RecordingGap]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(gaps.indices, id: \.self) { index in
+                let gap = gaps[index]
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(gap.reason).font(.headline)
+                    if let end = gap.end {
+                        Text(gap.start.formatted(.dateTime.month().day().hour().minute().second())
+                             + " – " + end.formatted(.dateTime.month().day().hour().minute().second()))
+                        let duration = Duration.seconds(max(0, end.timeIntervalSince(gap.start)).rounded())
+                        Text("Duration · \(duration.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated)))")
+                            .foregroundStyle(muted)
+                    } else {
+                        Text(gap.start.formatted(.dateTime.month().day().hour().minute().second()))
+                        Text("End time and duration unavailable").foregroundStyle(muted)
+                    }
+                }
+                .font(.subheadline.monospacedDigit())
+                .listRowBackground(surface)
+            }
+            .scrollContentBackground(.hidden)
+            .background(nightBackground)
+            .navigationTitle("Interruptions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -392,16 +449,28 @@ private struct NightCheckInEditor: View {
                 }
                 .listRowBackground(surface)
                 Section("Tags") {
-                    ForEach(NightTag.allCases) { tag in
-                        Toggle(tag.rawValue, isOn: Binding(
-                            get: { draft.tags.contains(tag) },
-                            set: { selected in
-                                if selected { draft.tags.insert(tag) }
-                                else { draft.tags.remove(tag) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                        ForEach(NightTag.allCases) { tag in
+                            let selected = draft.tags.contains(tag)
+                            Button {
+                                if selected { draft.tags.remove(tag) }
+                                else { draft.tags.insert(tag) }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if selected { Image(systemName: "checkmark") }
+                                    Text(tag.rawValue)
+                                }
+                                .font(.subheadline)
+                                .foregroundStyle(selected ? nightBackground : accent)
+                                .padding(.horizontal, 8)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(selected ? accent : nightBackground, in: Capsule())
                             }
-                        ))
-                        .tint(accent)
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
                     }
+                    .padding(.vertical, 4)
                 }
                 .listRowBackground(surface)
             }
@@ -525,39 +594,9 @@ struct ClipRow: View {
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPlaying)) { _ in
                     let progress = model.playbackFraction(for: clip.id) ?? startFraction
                     VStack(spacing: 6) {
-                        GeometryReader { geometry in
-                            Canvas { context, size in
-                                let step = size.width / CGFloat(peaks.count)
-                                for (index, peak) in peaks.enumerated() {
-                                    let x = (CGFloat(index) + 0.5) * step
-                                    let height = max(2, CGFloat(peak) * (size.height - 4))
-                                    let bar = CGRect(x: x - step * 0.3, y: (size.height - height) / 2,
-                                                     width: step * 0.6, height: height)
-                                    let color = x <= progress * size.width ? playbackColor : accent.opacity(0.45)
-                                    context.fill(Path(roundedRect: bar, cornerRadius: 1), with: .color(color))
-                                }
-                                let x = progress * size.width
-                                let playhead = CGRect(x: min(x, max(0, size.width - 2)), y: 0,
-                                                      width: 2, height: size.height)
-                                context.fill(Path(playhead), with: .color(playbackColor))
-                            }
-                            .contentShape(Rectangle())
-                            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                                if geometry.size.width > 0 {
-                                    seek(to: value.location.x / geometry.size.width)
-                                }
-                            })
-                        }
-                        .frame(height: 44)
-                        .accessibilityLabel("Playback position")
-                        .accessibilityValue("\(durationText(progress * clip.duration)) of \(durationText(clip.duration))")
-                        .accessibilityAdjustableAction { direction in
-                            switch direction {
-                            case .increment: seek(to: progress + 0.1)
-                            case .decrement: seek(to: progress - 0.1)
-                            @unknown default: break
-                            }
-                        }
+                        WaveformSlider(peaks: peaks, progress: progress,
+                                       positionLabel: "\(durationText(progress * clip.duration)) of \(durationText(clip.duration))",
+                                       seek: seek)
 
                         HStack {
                             Text(durationText(progress * clip.duration))
@@ -582,6 +621,49 @@ struct ClipRow: View {
             model.seekPlayback(clip.id, to: position)
         } else {
             startFraction = position
+        }
+    }
+}
+
+struct WaveformSlider: View {
+    let peaks: [Float]
+    let progress: Double
+    let positionLabel: String
+    let seek: (Double) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            Canvas { context, size in
+                let step = size.width / CGFloat(peaks.count)
+                for (index, peak) in peaks.enumerated() {
+                    let x = (CGFloat(index) + 0.5) * step
+                    let height = max(2, CGFloat(peak) * (size.height - 4))
+                    let bar = CGRect(x: x - step * 0.3, y: (size.height - height) / 2,
+                                     width: step * 0.6, height: height)
+                    let color = x <= progress * size.width ? playbackColor : accent.opacity(0.45)
+                    context.fill(Path(roundedRect: bar, cornerRadius: 1), with: .color(color))
+                }
+                let x = progress * size.width
+                let playhead = CGRect(x: min(x, max(0, size.width - 2)), y: 0,
+                                      width: 2, height: size.height)
+                context.fill(Path(playhead), with: .color(playbackColor))
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                if geometry.size.width > 0 {
+                    seek(value.location.x / geometry.size.width)
+                }
+            })
+        }
+        .frame(height: 44)
+        .accessibilityLabel("Playback position")
+        .accessibilityValue(positionLabel)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: seek(progress + 0.1)
+            case .decrement: seek(progress - 0.1)
+            @unknown default: break
+            }
         }
     }
 }
@@ -633,8 +715,8 @@ private struct ClipLabelEditor: View {
     }
 }
 
-private enum ClipWaveform {
-    nonisolated static func read(from url: URL) throws -> [Float] {
+enum ClipWaveform {
+    nonisolated static func read(from url: URL, overview: Bool = false) throws -> [Float] {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         let frameCount = file.length
         guard frameCount > 0,
@@ -642,20 +724,28 @@ private enum ClipWaveform {
             throw CocoaError(.fileReadCorruptFile)
         }
 
-        // Keep the peak amplitude for each slice of the clip, across all channels.
-        let count = Int(min(72, frameCount))
+        let count = Int(min(overview ? 112 : 72, frameCount))
         var peaks = Array(repeating: Float.zero, count: count)
-        var offset: AVAudioFramePosition = 0
+        var offset: Int64 = 0
         while offset < frameCount {
-            try file.read(into: buffer)
+            try Task.checkCancellation()
+            let framesToRead = min(Int64(buffer.frameCapacity), frameCount - offset)
+            try file.read(into: buffer, frameCount: AVAudioFrameCount(framesToRead))
             guard buffer.frameLength > 0, let channels = buffer.floatChannelData else { break }
-            for frame in 0..<Int(buffer.frameLength) {
-                let index = min(count - 1, Int((offset + AVAudioFramePosition(frame)) * Int64(count) / frameCount))
+            var frame = 0
+            while frame < Int(buffer.frameLength) {
+                let position = offset + Int64(frame)
+                let bin = min(count - 1, Int(position * Int64(count) / frameCount))
+                let nextBin = (Int64(bin + 1) * frameCount + Int64(count - 1)) / Int64(count)
+                let length = min(Int(nextBin - position), Int(buffer.frameLength) - frame)
                 for channel in 0..<Int(buffer.format.channelCount) {
-                    peaks[index] = max(peaks[index], abs(channels[channel][frame]))
+                    var peak: Float = 0
+                    vDSP_maxmgv(channels[channel] + frame, 1, &peak, vDSP_Length(length))
+                    peaks[bin] = max(peaks[bin], peak)
                 }
+                frame += length
             }
-            offset += AVAudioFramePosition(buffer.frameLength)
+            offset += Int64(buffer.frameLength)
         }
         guard offset > 0 else { throw CocoaError(.fileReadCorruptFile) }
         let maximum = max(0.001, peaks.max() ?? 0)

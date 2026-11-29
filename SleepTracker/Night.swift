@@ -35,6 +35,11 @@ struct SoundClip: Codable, Identifiable {
 
 enum NightTag: String, Codable, CaseIterable, Identifiable {
     case lateCaffeine = "Late caffeine"
+    case lateSnack = "Late snack"
+    case lateDinner = "Late dinner"
+    case heavyMeal = "Heavy meal"
+    case alcohol = "Alcohol"
+    case lateExercise = "Late exercise"
     case congestion = "Congestion"
     case sideSleeping = "Side sleeping"
     case backSleeping = "Back sleeping"
@@ -141,6 +146,30 @@ struct Night: Codable, Identifiable {
     var duration: TimeInterval {
         let paused = (gaps ?? []).reduce(0) { $0 + ($1.end ?? endedAt).timeIntervalSince($1.start) }
         return max(0, elapsed - paused)
+    }
+
+    var timeRange: String {
+        "\(startedAt.formatted(date: .omitted, time: .shortened)) – \(endedAt.formatted(date: .omitted, time: .shortened))"
+    }
+
+    func recordingTime(at fraction: Double) -> Date {
+        var time = startedAt.addingTimeInterval(min(1, max(0, fraction)) * duration)
+        // The full audio joins the recorded spans, skipping interruption gaps.
+        for gap in gaps ?? [] {
+            guard time >= gap.start else { break }
+            let end = gap.end ?? endedAt
+            if end >= endedAt { return gap.start }
+            time = time.addingTimeInterval(end.timeIntervalSince(gap.start))
+        }
+        return min(time, endedAt)
+    }
+
+    func recordingFraction(at time: Date) -> Double {
+        guard duration > 0 else { return 0 }
+        let paused = (gaps ?? []).reduce(0.0) { total, gap in
+            total + max(0, min(time, gap.end ?? endedAt).timeIntervalSince(gap.start))
+        }
+        return min(1, max(0, (time.timeIntervalSince(startedAt) - paused) / duration))
     }
 
     var analysisProgress: Double {
