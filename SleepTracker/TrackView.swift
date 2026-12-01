@@ -15,58 +15,70 @@ struct TrackView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let width = geometry.size.width
-            let diameter = width.isFinite ? min(max(0, width - 40), 344) : 0
-            ScrollView {
-                VStack(spacing: 28) {
-                    ZStack {
-                        ClockFace(listening: listening, alarmMinutes: (draft ?? alarm).map(clockMinutes),
-                                  goalMinutes: schedule.enabled ? schedule.wakeMinutes : nil)
+            let height = max(0, geometry.size.height)
+            let diameter = max(0, min(344, geometry.size.width, height / 2))
+            let spaceAroundDial = (height - diameter) / 2
 
-                        if let draft {
-                            VStack(spacing: 6) {
-                                Text(draft.formatted(date: .omitted, time: .shortened))
-                                    .font(.system(size: diameter * 0.13, weight: .medium))
-                                    .monospacedDigit()
-                                    .minimumScaleFactor(0.65)
-                                Text("Wake-up alarm").font(.subheadline).foregroundStyle(muted)
+            VStack(spacing: 0) {
+                Color.clear.frame(height: spaceAroundDial)
+                dial(diameter: diameter)
+                ScrollView {
+                    VStack(spacing: 16) {
+                        if let reason = model.pausedReason {
+                            VStack {
+                                Text(reason).font(.footnote).foregroundStyle(muted)
+                                Button("Resume listening") { model.resumeRecording() }
+                                    .disabled(busy)
                             }
-                            .lineLimit(1)
-                            .frame(width: diameter * 0.55)
-                        } else {
-                            recordingButton(diameter: diameter)
+                            .multilineTextAlignment(.center)
                         }
-
-                        if #available(iOS 26, *),
-                           let handleTime = draft ?? alarm ?? (schedule.enabled ? defaultAlarmTime : nil) {
-                            AlarmHandle(time: handleTime, diameter: diameter) { draft = $0 }
-                                .allowsHitTesting(!savingAlarm)
+                        if #available(iOS 26, *) {
+                            WakeAlarmControl(alarm: $alarm, draft: $draft, saving: $savingAlarm, defaultTime: defaultAlarmTime)
                         }
                     }
-                    .frame(width: diameter, height: diameter)
-                    .coordinateSpace(name: "alarmDial")
-
-                    if let reason = model.pausedReason {
-                        VStack {
-                            Text(reason).font(.footnote).foregroundStyle(muted)
-                            Button("Resume listening") { model.resumeRecording() }
-                                .disabled(busy)
-                        }
-                        .multilineTextAlignment(.center)
-                    }
-
-                    if #available(iOS 26, *) {
-                        WakeAlarmControl(alarm: $alarm, draft: $draft, saving: $savingAlarm, defaultTime: defaultAlarmTime)
-                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 16)
                 }
-                .padding(.top, max(24, (geometry.size.height - diameter - 120) / 2))
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: spaceAroundDial)
             }
+            .frame(maxWidth: .infinity)
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(nightBackground.ignoresSafeArea())
         .toolbarBackground(nightBackground, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+    }
+
+    private func dial(diameter: CGFloat) -> some View {
+        ZStack {
+            ClockFace(listening: listening, alarmMinutes: (draft ?? alarm).map(clockMinutes),
+                      goalMinutes: schedule.enabled ? schedule.wakeMinutes : nil)
+
+            if let draft {
+                VStack(spacing: 6) {
+                    Text(draft.formatted(date: .omitted, time: .shortened))
+                        .font(.system(size: diameter * 0.13, weight: .medium))
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.65)
+                    Text("Wake-up alarm").font(.subheadline).foregroundStyle(muted)
+                }
+                .lineLimit(1)
+                .frame(width: diameter * 0.55)
+            } else {
+                recordingButton(diameter: diameter)
+            }
+
+            if #available(iOS 26, *),
+               let handleTime = draft ?? alarm ?? (schedule.enabled ? defaultAlarmTime : nil) {
+                AlarmHandle(time: handleTime, diameter: diameter) { draft = $0 }
+                    .allowsHitTesting(!savingAlarm)
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .coordinateSpace(name: "alarmDial")
     }
 
     private var defaultAlarmTime: Date {
@@ -255,38 +267,34 @@ private struct WakeAlarmControl: View {
     @State private var exactTime = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            if let selection = Binding($draft) {
-                Button("Set exact time") { exactTime = true }
-                    .frame(minHeight: 44)
-                    .sheet(isPresented: $exactTime) {
-                        VStack {
-                            DatePicker("Wake-up time", selection: selection, displayedComponents: .hourAndMinute)
-                                .datePickerStyle(.wheel)
-                                .labelsHidden()
-                            Button("Done") { exactTime = false }.buttonStyle(.borderedProminent)
-                        }
-                        .presentationDetents([.height(325)])
-                    }
-                HStack(spacing: 12) {
-                    Button { draft = nil } label: {
-                        Text("Cancel").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    Button { apply(remove: false) } label: {
-                        Text("Save").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                .controlSize(.large)
-                .frame(maxWidth: 260)
-                if alarm != nil {
-                    Button("Remove alarm", role: .destructive) { apply(remove: true) }
-                        .font(.footnote)
+        VStack(spacing: 0) {
+            if draft != nil {
+                VStack(spacing: 12) {
+                    Button("Set exact time") { exactTime = true }
                         .frame(minHeight: 44)
-                }
-                if let error {
-                    Text(error).font(.footnote).multilineTextAlignment(.center)
+                    HStack(spacing: 12) {
+                        Button { draft = nil } label: {
+                            Text("Cancel").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        Button { apply(remove: false) } label: {
+                            Text("Save")
+                                .foregroundStyle(nightBackground)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(accent)
+                    }
+                    .controlSize(.large)
+                    .frame(maxWidth: 260)
+                    if alarm != nil {
+                        Button("Remove alarm", role: .destructive) { apply(remove: true) }
+                            .font(.footnote)
+                            .frame(minHeight: 44)
+                    }
+                    if let error {
+                        Text(error).font(.footnote).multilineTextAlignment(.center)
+                    }
                 }
             } else {
                 Button { draft = alarm ?? defaultTime } label: {
@@ -301,6 +309,22 @@ private struct WakeAlarmControl: View {
                     }
                     .frame(minHeight: 44)
                 }
+            }
+        }
+        .sheet(isPresented: $exactTime) {
+            if let selection = Binding($draft) {
+                VStack {
+                    DatePicker("Wake-up time", selection: selection, displayedComponents: .hourAndMinute)
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                    Button("Done", systemImage: "checkmark") { exactTime = false }
+                        .labelStyle(.iconOnly)
+                        .controlSize(.large)
+                        .buttonStyle(.borderedProminent)
+                        .tint(accent)
+                        .foregroundStyle(nightBackground)
+                }
+                .presentationDetents([.height(325)])
             }
         }
         .disabled(saving)

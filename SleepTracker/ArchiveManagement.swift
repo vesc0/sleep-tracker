@@ -14,25 +14,34 @@ private struct ExportedNight: Encodable {
     }
 }
 
+struct AudioStorage {
+    var bytes: Int64 = 0
+    var clearableNights = Set<UUID>()
+    var deletedFiles = 0
+}
+
 extension NightArchive {
     private func audioFiles(in night: Night) throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: folder(night.id), includingPropertiesForKeys: [.fileSizeKey])
             .filter { Self.audioExtensions.contains($0.pathExtension) }
     }
 
-    func measureAudio(_ nights: [Night], removingBefore cutoff: Date?) throws -> Int64 {
-        var bytes: Int64 = 0
+    func measureAudio(_ nights: [Night], removingBefore cutoff: Date?) throws -> AudioStorage {
+        var storage = AudioStorage()
         for night in nights {
-            let expired = cutoff.map { night.isComplete && !night.needsAnalysis && night.endedAt <= $0 } ?? false
+            let clearable = night.isComplete && !night.needsAnalysis
+            let expired = clearable && (cutoff.map { night.endedAt <= $0 } ?? false)
             for url in try audioFiles(in: night) {
                 if expired {
                     try FileManager.default.removeItem(at: url)
+                    storage.deletedFiles += 1
                 } else {
-                    bytes += Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+                    if clearable { storage.clearableNights.insert(night.id) }
+                    storage.bytes += Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
                 }
             }
         }
-        return bytes
+        return storage
     }
 
     func export(_ nights: [Night], audio: Bool) throws -> URL {

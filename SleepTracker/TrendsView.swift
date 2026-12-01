@@ -87,35 +87,32 @@ struct TrendsView: View {
     var body: some View {
         NavigationStack {
             TimelineView(.everyMinute) { context in
-                let nights = TrendNight.recent(sessions, days: days, now: context.date, calendar: localCalendar)
+                let month = TrendNight.recent(sessions, days: 30, now: context.date, calendar: localCalendar)
+                let nights = Array(month.suffix(days))
                 let tracked = nights.filter { !$0.sessions.isEmpty }
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        Picker("Date range", selection: $days) {
-                            Text("7 Days").tag(7)
-                            Text("30 Days").tag(30)
+                if tracked.isEmpty {
+                    emptyState
+                        .safeAreaInset(edge: .top) {
+                            if month.contains(where: { !$0.sessions.isEmpty }) {
+                                rangePicker.padding(24)
+                            }
                         }
-                        .pickerStyle(.segmented)
-
-                        if tracked.isEmpty {
-                            ContentUnavailableView(
-                                "No tracked nights", systemImage: "chart.bar",
-                                description: Text("Record a session to see trends here.")
-                            )
-                        } else {
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            rangePicker
                             durationCard(nights, tracked: tracked)
                             soundsCard(nights)
                             restedCard(nights)
+                            timingCard(nights)
+                            comparisonCard(tracked)
                         }
-                        timingCard(nights)
-                        if !tracked.isEmpty { comparisonCard(tracked) }
+                        .frame(maxWidth: 460, alignment: .leading)
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .top)
                     }
-                    .frame(maxWidth: 460, alignment: .leading)
-                    .padding(24)
-                    .frame(maxWidth: .infinity, alignment: .top)
+                    .onChange(of: nights.first?.date) { _, _ in selection = nil }
                 }
-                .onChange(of: nights.first?.date) { _, _ in selection = nil }
             }
             .background(nightBackground.ignoresSafeArea())
             .navigationTitle("Trends")
@@ -124,6 +121,26 @@ struct TrendsView: View {
         .onChange(of: days) { _, _ in selection = nil }
         .toolbarBackground(nightBackground, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+    }
+
+    private var rangePicker: some View {
+        Picker("Date range", selection: $days) {
+            Text("7 Days").tag(7)
+            Text("30 Days").tag(30)
+        }
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 460)
+    }
+
+    private var emptyState: some View {
+        ScrollView {
+            ContentUnavailableView(
+                "No tracked nights", systemImage: "chart.bar",
+                description: Text("Record a session to see trends here.")
+            )
+            .containerRelativeFrame(.vertical)
+        }
+        .scrollBounceBehavior(.always, axes: .vertical)
     }
 
     private func durationCard(_ nights: [TrendNight], tracked: [TrendNight]) -> some View {
@@ -405,13 +422,12 @@ struct TrendsView: View {
             }
             .pickerStyle(.menu)
 
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+            Grid(alignment: .center, horizontalSpacing: 10, verticalSpacing: 10) {
                 GridRow(alignment: .bottom) {
                     Text("Avg.").foregroundStyle(muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .gridColumnAlignment(.leading)
                     comparisonHeading("With tag", count: tagged.count)
                     comparisonHeading("Without tag", count: other.count)
-                        .padding(.trailing, 14)
                 }
                 Divider()
                 comparisonRow("Sleep duration", tagged: tagged.map(\.duration), other: other.map(\.duration)) {
@@ -434,10 +450,12 @@ struct TrendsView: View {
     }
 
     private func comparisonHeading(_ title: String, count: Int) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(spacing: 3) {
             Text(title).fontWeight(.semibold)
             Text(count == 1 ? "1 night" : "\(count) nights").font(.caption).foregroundStyle(muted)
         }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
     }
 
     private func comparisonRow<Value: View>(_ title: String, tagged: [Double], other: [Double],
@@ -445,7 +463,7 @@ struct TrendsView: View {
         let baseline = other.mean
         return GridRow(alignment: .top) {
             Text(title)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(spacing: 3) {
                 comparisonValue(tagged, countLabel: countLabel, value: value)
                 if let average = tagged.mean, let baseline, baseline > 0 {
                     let change = (average - baseline) / baseline
@@ -460,7 +478,7 @@ struct TrendsView: View {
 
     private func comparisonValue<Value: View>(_ values: [Double], countLabel: String?,
                                               @ViewBuilder value: (Double) -> Value) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(spacing: 3) {
             if let average = values.mean {
                 value(average)
                 if let countLabel {

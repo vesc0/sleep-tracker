@@ -84,7 +84,7 @@ final class SessionModel: NSObject, ObservableObject {
 
     @Published private(set) var pausedReason: String?
     @Published private(set) var managingAudio = false
-    @Published private(set) var storageBytes: Int64 = 0
+    @Published private(set) var audioStorage = AudioStorage()
     private var waitingForSystem = false
     private var resumeTask: Task<Void, Never>?
     private var autoResume = true
@@ -328,7 +328,9 @@ final class SessionModel: NSObject, ObservableObject {
         guard analyzingID != night.id, !managingAudio else { return }
         stopPlayback()
         do {
-            try archive?.delete(night)
+            guard let archive else { throw CocoaError(.fileNoSuchFile) }
+            try archive.delete(night)
+            audioStorage.clearableNights.remove(night.id)
             nights.removeAll { $0.id == night.id }
             analysisProblems[night.id] = nil
         } catch {
@@ -407,8 +409,9 @@ final class SessionModel: NSObject, ObservableObject {
         return url
     }
 
-    func maintainAudio(clearOlderThan days: Int? = nil) async {
-        guard let archive, !managingAudio, !isBusy, analyzingID == nil, capture == nil else { return }
+    @discardableResult
+    func maintainAudio(clearOlderThan days: Int? = nil) async -> Int? {
+        guard let archive, !managingAudio, !isBusy, analyzingID == nil, capture == nil else { return nil }
         managingAudio = true
         defer { managingAudio = false }
         let retention = UserDefaults.standard.integer(forKey: "retentionDays")
@@ -420,10 +423,14 @@ final class SessionModel: NSObject, ObservableObject {
             !$0.needsAnalysis && $0.endedAt <= cutoff && $0.id == playingID.nightID
         }) { stopPlayback() }
         do {
-            storageBytes = try await Task.detached(priority: .utility) {
+            audioStorage = try await Task.detached(priority: .utility) {
                 try archive.measureAudio(sessions, removingBefore: cutoff)
             }.value
-        } catch { problem = error.localizedDescription }
+            return audioStorage.deletedFiles
+        } catch {
+            problem = error.localizedDescription
+            return nil
+        }
     }
 
     func export(id: UUID?, audio: Bool) async throws -> URL {

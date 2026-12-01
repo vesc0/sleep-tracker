@@ -19,6 +19,8 @@ struct SessionSoundsView: View {
     let night: Night
     let showGraph: () -> Void
     @State private var selectedID: SoundEpisode.ID?
+    @State private var episodeToReveal: SoundEpisode.ID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var model: SessionModel
 
     var body: some View {
@@ -29,6 +31,16 @@ struct SessionSoundsView: View {
         }
         .onChange(of: selectedID) { oldID, _ in
             if let oldID, model.playingID == .episode(night.id, oldID) { model.stopPlayback() }
+        }
+    }
+
+    private func selectEpisode(_ id: SoundEpisode.ID?) {
+        guard id != selectedID else { return }
+        episodeToReveal = nil
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28), completionCriteria: .removed) {
+            selectedID = id
+        } completion: {
+            if selectedID == id { episodeToReveal = id }
         }
     }
 
@@ -68,8 +80,15 @@ struct SessionSoundsView: View {
                     Divider()
                     EpisodeRow(episode: episode, night: night, expanded: Binding(
                         get: { selectedID == episode.id },
-                        set: { selectedID = $0 ? episode.id : nil }
+                        set: { selectEpisode($0 ? episode.id : nil) }
                     ), showGraph: showGraph)
+                    .background {
+                        if episodeToReveal == episode.id {
+                            ExpandedEpisodeReveal(animated: !reduceMotion) {
+                                if episodeToReveal == episode.id { episodeToReveal = nil }
+                            }
+                        }
+                    }
                 }
             }
             if dismissedCount > 0 {
@@ -329,6 +348,54 @@ private struct EpisodeHighlight: View {
     }
 }
 
+// Measure the expanded row in the actual scroll view after the selection animation settles.
+private struct ExpandedEpisodeReveal: UIViewRepresentable {
+    let animated: Bool
+    let finished: () -> Void
+
+    func makeUIView(context: Context) -> Marker {
+        let view = Marker()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Marker, context: Context) {
+        view.animated = animated
+        view.finished = finished
+        view.setNeedsLayout()
+    }
+
+    static func dismantleUIView(_ view: Marker, coordinator: ()) {
+        view.finished = nil
+    }
+
+    final class Marker: UIView {
+        var animated = false
+        var finished: (() -> Void)?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // The enclosing scroll view sets its content size during this layout pass.
+            DispatchQueue.main.async { [weak self] in self?.revealIfNeeded() }
+        }
+
+        private func revealIfNeeded() {
+            guard let finished, !bounds.isEmpty else { return }
+            var ancestor = superview
+            while let parent = ancestor {
+                if let scroll = parent as? UIScrollView {
+                    let row = convert(bounds, to: scroll).insetBy(dx: 0, dy: -8)
+                    scroll.scrollRectToVisible(row, animated: animated)
+                    self.finished = nil
+                    finished()
+                    return
+                }
+                ancestor = parent.superview
+            }
+        }
+    }
+}
+
 private struct EpisodeRow: View {
     let episode: SoundEpisode
     let night: Night
@@ -373,7 +440,7 @@ private struct EpisodeRow: View {
                 }
 
                 Button {
-                    withAnimation { expanded.toggle() }
+                    expanded.toggle()
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {

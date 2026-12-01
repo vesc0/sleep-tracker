@@ -88,6 +88,7 @@ struct SettingsView: View {
     @State private var reminderTask: Task<Void, Never>?
     @State private var clearDays = 30
     @State private var showCleanup = false
+    @State private var cleanupMessage: String?
     @State private var exportID: UUID?
     @State private var includeAudio = true
     @State private var shared: ExportFile?
@@ -237,13 +238,13 @@ struct SettingsView: View {
 
     private var storageSection: some View {
         Section {
-            LabeledContent("Recording storage", value: ByteCountFormatter.string(fromByteCount: model.storageBytes, countStyle: .file))
+            LabeledContent("Recording storage", value: ByteCountFormatter.string(fromByteCount: model.audioStorage.bytes, countStyle: .file))
             Picker("Keep audio", selection: $retention) {
                 Text("Until deleted").tag(0)
                 Text("7 days").tag(7)
                 Text("30 days").tag(30)
             }
-            Button("Clear recordings…", systemImage: "trash") {
+            fileAction("Clear recordings…", symbol: "trash", disabled: filesBusy || model.audioStorage.clearableNights.isEmpty) {
                 clearDays = 30
                 showCleanup = true
             }
@@ -263,12 +264,22 @@ struct SettingsView: View {
                         Text("All ages").tag(0)
                     }
                     .pickerStyle(.inline)
+                    .labelsHidden()
                 }.listRowBackground(surface)
                 Section {
                     Button(clearDays == 0 ? "Delete all analyzed audio" : "Delete audio older than \(clearDays) days", role: .destructive) {
                         let days = clearDays
-                        showCleanup = false
-                        Task { await model.maintainAudio(clearOlderThan: days) }
+                        Task {
+                            if let count = await model.maintainAudio(clearOlderThan: days) {
+                                switch count {
+                                case 0: cleanupMessage = "No recordings matched the selected age."
+                                case 1: cleanupMessage = "Deleted 1 audio file."
+                                default: cleanupMessage = "Deleted \(count) audio files."
+                                }
+                            } else {
+                                showCleanup = false
+                            }
+                        }
                     }
                     .disabled(filesBusy)
                 } footer: {
@@ -281,9 +292,19 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showCleanup = false }
+                    Button("Cancel", systemImage: "xmark") { showCleanup = false }
+                        .labelStyle(.iconOnly)
+                        .disabled(model.managingAudio)
                 }
             }
+        }
+        .interactiveDismissDisabled(model.managingAudio)
+        .alert("Recording cleanup", isPresented: Binding(
+            get: { cleanupMessage != nil }, set: { if !$0 { cleanupMessage = nil } }
+        )) {
+            Button("OK") { showCleanup = false }
+        } message: {
+            Text(cleanupMessage ?? "")
         }
         .presentationDetents([.medium, .large])
     }
@@ -297,13 +318,25 @@ struct SettingsView: View {
                 }
             }
             Toggle("Include available audio", isOn: $includeAudio)
-            Button("Export to Files…", systemImage: "square.and.arrow.up") {
+            fileAction("Export to Files…", symbol: "square.and.arrow.up", disabled: filesBusy || model.nights.isEmpty) {
                 Task {
                     do { shared = ExportFile(url: try await model.export(id: exportID, audio: includeAudio)) }
                     catch { model.problem = error.localizedDescription }
                 }
             }
         }.listRowBackground(surface).disabled(filesBusy || model.nights.isEmpty)
+        .onChange(of: model.nights.map(\.id)) { _, ids in
+            if let exportID, !ids.contains(exportID) { self.exportID = nil }
+        }
+    }
+
+    private func fileAction(_ title: LocalizedStringKey, symbol: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .foregroundStyle(disabled ? Color.secondary : accent)
+        }
+        .tint(disabled ? Color.secondary : accent)
+        .disabled(disabled)
     }
 
     private var howItWorks: some View {

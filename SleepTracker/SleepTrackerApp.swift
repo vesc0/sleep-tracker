@@ -34,7 +34,7 @@ struct SleepTrackerView: View {
             track
                 .tabItem { Label("Track", systemImage: "moon.stars") }
                 .tag(0)
-            history
+            HistoryView { selectedNight = $0 }
                 .tabItem { Label("History", systemImage: "clock") }
                 .tag(1)
             TrendsView(sessions: model.historyNights) { selectedNight = $0 }
@@ -78,60 +78,135 @@ struct SleepTrackerView: View {
     }
 
     private var track: some View {
-        NavigationStack {
-            TrackView { night in
-                tab = 1
-                selectedNight = night
-                if scenePhase == .active { model.analyze(night.id) }
-            }
-            .navigationTitle("Track")
-            .navigationBarTitleDisplayMode(.large)
+        TrackView { night in
+            tab = 1
+            selectedNight = night
+            if scenePhase == .active { model.analyze(night.id) }
         }
     }
+}
 
-    private var history: some View {
+private struct HistoryView: View {
+    @EnvironmentObject private var model: SessionModel
+    @State private var selecting = false
+    @State private var selection = Set<UUID>()
+    @State private var confirmDelete = false
+    let openSession: (Night) -> Void
+
+    var body: some View {
+        let nights = model.historyNights
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    #if DEBUG
-                    if model.sampleNights.isEmpty {
-                        Button("Add 60 Days of Sample Data", systemImage: "plus.circle") {
-                            model.addSampleData()
-                        }
-                        .buttonStyle(.bordered)
-                    } else {
-                        Button("Clear Sample Data", systemImage: "trash") {
-                            model.clearSampleData()
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    #endif
-                    if model.historyNights.isEmpty {
-                        ContentUnavailableView(
-                            "No sessions yet", systemImage: "moon.zzz",
-                            description: Text("Your sessions and saved clips will appear here.")
-                        )
-                        .padding(.vertical, 64)
-                    } else {
-                        ForEach(model.historyNights) { night in
-                            Button { selectedNight = night } label: {
+                if nights.isEmpty {
+                    ContentUnavailableView(
+                        "No sessions yet", systemImage: "moon.zzz",
+                        description: Text("Your sessions and saved clips will appear here.")
+                    )
+                    .containerRelativeFrame(.vertical)
+                } else {
+                    LazyVStack(spacing: 18) {
+                        ForEach(nights) { night in
+                            Button {
+                                if selecting {
+                                    if !selection.insert(night.id).inserted { selection.remove(night.id) }
+                                } else {
+                                    openSession(night)
+                                }
+                            } label: {
                                 NightRow(night: night, title: night.startedAt.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()),
-                                         showsTimeRange: true)
+                                         showsTimeRange: true, selected: selecting ? selection.contains(night.id) : nil)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(selection.contains(night.id) ? .isSelected : [])
+                            .disabled(selecting && (model.managingAudio || model.analyzingID == night.id))
                         }
                     }
+                    .frame(maxWidth: 460)
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 460, alignment: .leading)
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .top)
             }
+            .scrollBounceBehavior(.always, axes: .vertical)
             .background(nightBackground.ignoresSafeArea())
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                #if DEBUG
+                if !selecting {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            if model.sampleNights.isEmpty {
+                                Button("Add 60 Days of Sample Data") { model.addSampleData() }
+                            } else {
+                                Button("Clear Sample Data") { model.clearSampleData() }
+                            }
+                        } label: {
+                            Label("Sample data", systemImage: "wrench.and.screwdriver")
+                        }
+                    }
+                }
+                #endif
+                if selecting {
+                    ToolbarItem(placement: .topBarLeading) {
+                        let eligible = Set(nights.map(\.id).filter { $0 != model.analyzingID })
+                        let allSelected = !eligible.isEmpty && eligible.isSubset(of: selection)
+                        Button(allSelected ? "Deselect All" : "Select All") {
+                            selection = allSelected ? [] : eligible
+                        }
+                        .disabled(eligible.isEmpty || model.managingAudio)
+                    }
+                }
+                if !nights.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if selecting {
+                            Button("Cancel selection", systemImage: "xmark") { endSelection() }
+                                .labelStyle(.iconOnly)
+                        } else {
+                            Button("Select") { selecting = true }
+                        }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if selecting {
+                    Button(deleteTitle, systemImage: "trash", role: .destructive) { confirmDelete = true }
+                        .buttonStyle(.bordered)
+                        .disabled(selection.isEmpty || model.managingAudio)
+                        .padding(8)
+                        .frame(maxWidth: .infinity)
+                        .background(nightBackground)
+                        .confirmationDialog("Delete the selected sessions and their recordings?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                            Button(deleteTitle, role: .destructive) {
+                                for night in nights where selection.contains(night.id) { model.delete(night) }
+                                selection.formIntersection(model.historyNights.map(\.id))
+                                if selection.isEmpty { endSelection() }
+                            }
+                        }
+                }
+            }
+            .onChange(of: nights.map(\.id)) { _, ids in
+                selection.formIntersection(ids)
+                if ids.isEmpty { endSelection() }
+            }
+            .onChange(of: model.analyzingID) { _, id in
+                if let id { selection.remove(id) }
+            }
         }
         .toolbarBackground(nightBackground, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+    }
+
+    private var deleteTitle: String {
+        switch selection.count {
+        case 0: "Delete selected sessions"
+        case 1: "Delete 1 session"
+        default: "Delete \(selection.count) sessions"
+        }
+    }
+
+    private func endSelection() {
+        selecting = false
+        selection.removeAll()
     }
 }
 
@@ -140,6 +215,7 @@ struct NightRow: View {
     let night: Night
     let title: String
     var showsTimeRange = false
+    var selected: Bool?
 
     var body: some View {
         HStack(spacing: 14) {
@@ -164,7 +240,13 @@ struct NightRow: View {
                 .accessibilityElement(children: .combine)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(muted)
+            if let selected {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3).foregroundStyle(selected ? accent : muted)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(muted)
+            }
         }
         .padding(14)
         .background(surface, in: RoundedRectangle(cornerRadius: 19))
@@ -255,13 +337,13 @@ private struct NightDetail: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }.tint(accent)
+                    Button("Close session", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).tint(accent)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("Delete session", systemImage: "trash")
                     }
-                    .disabled(model.analyzingID == night.id)
+                    .disabled(model.analyzingID == night.id || model.managingAudio)
                     .tint(accent)
                 }
             }
@@ -288,6 +370,7 @@ private struct NightDetail: View {
                 Text("Sleep rating").font(.headline)
                 Spacer()
                 Button(night.checkIn == nil ? "Add" : "Edit") { editingCheckIn = true }
+                    .tint(accent)
                     .disabled(model.analyzingID == night.id)
             }
             if let checkIn = night.checkIn {
@@ -395,7 +478,11 @@ private struct InterruptionReport: View {
             .background(nightBackground)
             .navigationTitle("Interruptions")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close interruptions", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+                }
+            }
         }
         .presentationDetents([.medium, .large])
     }
@@ -450,17 +537,19 @@ private struct NightCheckInEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button("Save", systemImage: "checkmark") {
                         draft.notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
                         let empty = draft.restedRating == nil && draft.notes.isEmpty && draft.tags.isEmpty
                         if save(empty ? nil : draft) { dismiss() }
                     }
+                    .labelStyle(.iconOnly)
                 }
             }
         }
+        .tint(accent)
     }
 }
 
@@ -541,12 +630,13 @@ struct EpisodeLabelEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button("Save", systemImage: "checkmark") {
                         if save(NightSound.allCases.filter { selected.contains($0) }) { dismiss() }
                     }
+                    .labelStyle(.iconOnly)
                     .disabled(selected.isEmpty)
                 }
             }
