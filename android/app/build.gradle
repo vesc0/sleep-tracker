@@ -1,0 +1,73 @@
+import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+
+plugins { id 'com.android.application' }
+
+def generatedAssets = layout.buildDirectory.dir('generated/yamnet/assets')
+def modelSourceUrl = 'https://huggingface.co/litert-community/MediaPipe-AudioClassifier-YAMNet/resolve/main/yamnet.tflite'
+def modelChecksum = '4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf'
+
+abstract class PrepareSoundModelTask extends DefaultTask {
+    @Input abstract Property<String> getModelUrl()
+    @Input abstract Property<String> getModelSha()
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void fetch() {
+        def dest = outputDirectory.file('yamnet.tflite').get().asFile
+        dest.parentFile.mkdirs()
+        def temporary = File.createTempFile('yamnet-', '.tmp', dest.parentFile)
+        try {
+            def connection = new URI(modelUrl.get()).toURL().openConnection()
+            connection.connectTimeout = 20000
+            connection.readTimeout = 60000
+            connection.getInputStream().withCloseable { Files.copy(it, temporary.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+            if (MessageDigest.getInstance('SHA-256').digest(temporary.bytes).encodeHex().toString() != modelSha.get()) {
+                throw new GradleException('The YAMNet model checksum did not match.')
+            }
+            Files.move(temporary.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally { temporary.delete() }
+    }
+}
+
+def fetchModel = tasks.register('prepareSoundModel', PrepareSoundModelTask) {
+    modelUrl.set(modelSourceUrl)
+    modelSha.set(modelChecksum)
+    outputDirectory.set(generatedAssets)
+}
+
+android {
+    namespace = 'com.vesco.sleeptracker'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'com.vesco.sleeptracker'
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.0'
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    androidResources { noCompress += 'tflite' }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(fetchModel) { it.outputDirectory }
+    }
+}
+
+dependencies {
+    implementation 'com.google.ai.edge.litert:litert:1.4.1'
+    testImplementation 'junit:junit:4.13.2'
+}

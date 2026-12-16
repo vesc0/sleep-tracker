@@ -1,5 +1,23 @@
+# macOS
 .DS_Store
+
+# iOS / Xcode
 DerivedData/
 build/
 xcuserdata/
 *.xcuserstate
+
+# Android / Gradle / Android Studio
+.gradle/
+.idea/
+local.properties
+*.iml
+**/build/
+captures/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.aab
+*.ap_
+*.dex
+android/app/release/
