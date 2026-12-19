@@ -295,7 +295,6 @@ private struct NightDetail: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         sessionSummary
-                        checkInCard
 
                         if model.analyzingID == night.id {
                             ProgressView(value: model.analysisProgress) {
@@ -344,7 +343,7 @@ private struct NightDetail: View {
                         Label("Delete session", systemImage: "trash")
                     }
                     .disabled(model.analyzingID == night.id || model.managingAudio)
-                    .tint(accent)
+                    .tint(.red)
                 }
             }
             .sheet(isPresented: $editingCheckIn) {
@@ -364,50 +363,65 @@ private struct NightDetail: View {
         }
     }
 
-    private var checkInCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Sleep rating").font(.headline)
-                Spacer()
-                Button(night.checkIn == nil ? "Add" : "Edit") { editingCheckIn = true }
-                    .tint(accent)
-                    .disabled(model.analyzingID == night.id)
-            }
-            if let checkIn = night.checkIn {
-                if let rating = checkIn.restedRating {
-                    HStack(spacing: 4) {
-                        Text("Rested")
-                        RestedScore(value: Double(rating))
-                    }
-                    .font(.subheadline)
-                    .accessibilityElement(children: .combine)
-                }
-                if !checkIn.tags.isEmpty {
-                    Text(NightTag.allCases.filter { checkIn.tags.contains($0) }.map(\.rawValue).joined(separator: " · "))
-                        .font(.subheadline).foregroundStyle(muted)
-                }
-                if !checkIn.notes.isEmpty {
-                    Text(checkIn.notes).font(.subheadline)
-                }
-            }
-        }
-        .padding(14)
-        .background(surface, in: RoundedRectangle(cornerRadius: 16))
-    }
-
     private var sessionSummary: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Summary").font(.headline)
-            Text(night.startedAt.formatted(date: .complete, time: .omitted))
-                .font(.subheadline).foregroundStyle(muted)
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                    Text(compactDates(start: night.startedAt, end: night.endedAt))
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 4) {
+                    Image(systemName: "clock")
+                    Text(night.timeRange)
+                        .monospacedDigit()
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(muted)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
 
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 20) { summaryMetrics }
-                VStack(alignment: .leading, spacing: 8) { summaryMetrics }
+                HStack(alignment: .top, spacing: 12) { summaryMetrics }
+                VStack(alignment: .center, spacing: 8) { summaryMetrics }
             }
-            Label(night.timeRange, systemImage: "clock")
-                .font(.footnote.monospacedDigit()).foregroundStyle(muted)
+            .padding(.vertical, 8)
 
+            if let checkIn = night.checkIn {
+                if !checkIn.tags.isEmpty {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "tag")
+                            .font(.subheadline)
+                            .foregroundStyle(muted)
+                        Text(NightTag.allCases.filter { checkIn.tags.contains($0) }.map(\.rawValue).joined(separator: " · "))
+                            .font(.subheadline)
+                            .foregroundStyle(muted)
+                    }
+                }
+                if !checkIn.notes.isEmpty {
+                    let longNote = checkIn.notes.count > 120 || checkIn.notes.filter(\.isNewline).count >= 3
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "note.text")
+                            .font(.subheadline)
+                            .foregroundStyle(muted)
+                            .padding(.top, 2)
+                        if longNote {
+                            ScrollView {
+                                Text(checkIn.notes)
+                                    .font(.subheadline)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .frame(height: 76)
+                        } else {
+                            Text(checkIn.notes)
+                                .font(.subheadline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
             if model.isSampleNight(night.id) {
                 Label("Sample session · Audio unavailable", systemImage: "waveform.slash")
                     .font(.footnote).foregroundStyle(muted)
@@ -435,17 +449,64 @@ private struct NightDetail: View {
     }
 
     @ViewBuilder private var summaryMetrics: some View {
-        summaryMetric("Sleep duration") { SleepDurationValue(seconds: night.duration) }
-        summaryMetric("Sound episodes") { SoundCountValue(night: night) }
+        summaryMetric("Duration") { SleepDurationValue(seconds: night.duration) }
+        summaryMetric("Episodes") { SoundCountValue(night: night) }
+        sleepRatingMetric
+    }
+
+    private var sleepRatingMetric: some View {
+        Button { editingCheckIn = true } label: {
+            VStack(alignment: .center, spacing: 4) {
+                if let rating = night.checkIn?.restedRating {
+                    RestedScore(value: Double(rating), showScale: false)
+                        .font(.system(.title2, design: .rounded).weight(.semibold))
+                } else {
+                    Text("Add")
+                        .font(.system(.title2, design: .rounded).weight(.semibold))
+                        .foregroundStyle(accent)
+                }
+                Text("Rating")
+                    .font(.subheadline)
+                    .foregroundStyle(accent)
+                    .overlay(alignment: .trailing) {
+                        Image(systemName: "pencil")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(accent)
+                            .offset(x: 14)
+                    }
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.analyzingID == night.id)
+        .accessibilityLabel(night.checkIn?.restedRating.map { "Edit sleep rating, \($0) out of 5" } ?? "Add sleep rating")
+    }
+
+    private func compactDates(start: Date, end: Date) -> String {
+        let cal = Calendar.current
+        let sameDay = cal.isDate(start, inSameDayAs: end)
+        let sameYear = cal.component(.year, from: start) == cal.component(.year, from: end)
+        let dayFormat = Date.FormatStyle().weekday(.abbreviated).month(.abbreviated).day()
+        let fullDayFormat = dayFormat.year()
+        if sameDay {
+            return start.formatted(fullDayFormat)
+        }
+        if sameYear {
+            let year = cal.component(.year, from: end)
+            return "\(start.formatted(dayFormat)) – \(end.formatted(dayFormat)), \(year)"
+        }
+        return "\(start.formatted(fullDayFormat)) – \(end.formatted(fullDayFormat))"
     }
 
     private func summaryMetric<Value: View>(_ title: String, @ViewBuilder value: () -> Value) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.subheadline)
-            value().font(.system(.largeTitle, design: .rounded))
+        VStack(alignment: .center, spacing: 4) {
+            value().font(.system(.title2, design: .rounded).weight(.semibold))
+            Text(title).font(.subheadline).foregroundStyle(muted)
         }
-        .fixedSize(horizontal: true, vertical: false)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity, alignment: .center)
         .accessibilityElement(children: .combine)
     }
 }
@@ -500,39 +561,53 @@ private struct NightCheckInEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("How rested do you feel?") {
-                    Picker("Rested rating", selection: $draft.restedRating) {
-                        Text("Skip").tag(nil as Int?)
-                        ForEach(1...5, id: \.self) { rating in
-                            Text(String(rating)).tag(Optional(rating))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    editorCard("How rested do you feel?") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Picker("Rested rating", selection: $draft.restedRating) {
+                                Text("Skip").tag(nil as Int?)
+                                ForEach(1...5, id: \.self) { rating in
+                                    Text(String(rating)).tag(Optional(rating))
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            Text("1 · Not rested     5 · Very rested")
+                                .font(.footnote)
+                                .foregroundStyle(muted)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    Text("1 · Not rested     5 · Very rested").font(.footnote)
-                }
-                .listRowBackground(surface)
-                Section("Notes") {
-                    TextField("Add a note", text: $draft.notes, axis: .vertical)
-                        .lineLimit(3...6)
-                }
-                .listRowBackground(surface)
-                Section("Tags") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
-                        ForEach(NightTag.allCases) { tag in
-                            let selected = draft.tags.contains(tag)
-                            SelectionChip(title: tag.rawValue, selected: selected) {
-                                if selected { draft.tags.remove(tag) }
-                                else { draft.tags.insert(tag) }
+                    editorCard("Notes") {
+                        ZStack(alignment: .topLeading) {
+                            if draft.notes.isEmpty {
+                                Text("Add a note")
+                                    .foregroundStyle(muted.opacity(0.6))
+                                    .padding(.top, 8)
+                                    .allowsHitTesting(false)
+                            }
+                            FixedNotesEditor(text: $draft.notes)
+                                .frame(height: 84)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    editorCard("Tags") {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                            ForEach(NightTag.allCases) { tag in
+                                let selected = draft.tags.contains(tag)
+                                SelectionChip(title: tag.rawValue, selected: selected) {
+                                    if selected { draft.tags.remove(tag) }
+                                    else { draft.tags.insert(tag) }
+                                }
                             }
                         }
                     }
-                    .padding(.vertical, 4)
                 }
-                .listRowBackground(surface)
+                .padding(20)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity, alignment: .top)
             }
-            .scrollContentBackground(.hidden)
-            .background(nightBackground)
+            .scrollDismissesKeyboard(.interactively)
+            .background(nightBackground.ignoresSafeArea())
             .navigationTitle("Sleep rating")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -550,6 +625,52 @@ private struct NightCheckInEditor: View {
             }
         }
         .tint(accent)
+    }
+
+    private func editorCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(muted)
+                .textCase(.uppercase)
+                .padding(.leading, 4)
+            content()
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(surface, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+}
+
+private struct FixedNotesEditor: UIViewRepresentable {
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.delegate = context.coordinator
+        view.isScrollEnabled = true
+        view.alwaysBounceVertical = true
+        view.showsVerticalScrollIndicator = true
+        view.backgroundColor = .clear
+        view.font = .preferredFont(forTextStyle: .body)
+        view.textColor = .label
+        view.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        view.textContainer.lineFragmentPadding = 0
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        return view
+    }
+
+    func updateUIView(_ uiView: UITextView, context: Context) {
+        if uiView.text != text { uiView.text = text }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        @Binding var text: String
+        init(text: Binding<String>) { _text = text }
+        func textViewDidChange(_ textView: UITextView) { text = textView.text }
     }
 }
 

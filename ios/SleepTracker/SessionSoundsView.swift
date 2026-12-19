@@ -442,20 +442,42 @@ private struct EpisodeRow: View {
                 Button {
                     expanded.toggle()
                 } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(episode.title).font(.subheadline.weight(.semibold))
-                            Text("\(episode.start.formatted(date: .omitted, time: .standard)) · ~\(durationText(episode.duration))")
-                                .font(.caption.monospacedDigit()).foregroundStyle(muted)
-                        }
-                        Spacer()
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(accent)
+                    VStack(alignment: .leading, spacing: 3) {
+                        coloredTitle.font(.subheadline.weight(.semibold))
+                        Text("\(episode.start.formatted(date: .omitted, time: .standard)) · ~\(durationText(episode.duration))")
+                            .font(.caption.monospacedDigit()).foregroundStyle(muted)
                     }
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+
+                Menu {
+                    Button("Edit labels", systemImage: "tag") { editingLabels = true }
+                        .disabled(model.analyzingID == night.id)
+                    Divider()
+                    Button("Dismiss episode", systemImage: "eye.slash") {
+                        var review = currentReview
+                        review.isDismissed = true
+                        if model.saveReview(review, in: night.id) { expanded = false }
+                    }
+                    .disabled(model.analyzingID == night.id)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .foregroundStyle(accent)
+                        .frame(width: 36, height: 44)
+                }
+                .accessibilityLabel("Episode options")
+
+                Button {
+                    expanded.toggle()
+                } label: {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(accent)
+                        .frame(width: 28, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityHidden(true)
             }
             if expanded {
                 if parts.isEmpty {
@@ -465,32 +487,10 @@ private struct EpisodeRow: View {
                                     startFraction: $startFraction)
                         .disabled(model.startedAt != nil || model.isBusy || model.managingAudio)
                 }
-                HStack(spacing: 10) {
-                    if let delta = backgroundDifference {
-                        Text(delta == 0 ? "Same level as nearby background"
-                             : "\(abs(delta)) dB \(delta > 0 ? "above" : "below") nearby background")
-                            .font(.footnote).foregroundStyle(muted)
-                    }
-                    Spacer(minLength: 0)
-                    Menu {
-                        Button("Edit labels", systemImage: "tag") { editingLabels = true }
-                            .disabled(model.analyzingID == night.id)
-                        if night.duration > 0 {
-                            Button("Show on recording", systemImage: "scope", action: showGraph)
-                        }
-                        Divider()
-                        Button("Dismiss episode", systemImage: "eye.slash") {
-                            var review = currentReview
-                            review.isDismissed = true
-                            if model.saveReview(review, in: night.id) { expanded = false }
-                        }
-                        .disabled(model.analyzingID == night.id)
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .foregroundStyle(accent)
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Episode options")
+                if let delta = backgroundDifference {
+                    Text(delta == 0 ? "Same level as nearby background"
+                         : "\(abs(delta)) dB \(delta > 0 ? "above" : "below") nearby background")
+                        .font(.footnote).foregroundStyle(muted)
                 }
             }
         }
@@ -503,6 +503,16 @@ private struct EpisodeRow: View {
                 return model.saveReview(review, in: night.id)
             }
             .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var coloredTitle: Text {
+        let labels = NightSound.allCases.filter { episode.labels.contains($0) }
+        guard let first = labels.first else {
+            return Text(episode.sound.title).foregroundStyle(episode.sound.color)
+        }
+        return labels.dropFirst().reduce(Text(first.title).foregroundStyle(first.color)) { partial, sound in
+            partial + Text(" · ").foregroundStyle(muted) + Text(sound.title).foregroundStyle(sound.color)
         }
     }
 

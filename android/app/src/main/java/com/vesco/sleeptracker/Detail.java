@@ -71,16 +71,72 @@ final class Detail {
     void show(LinearLayout body, Night n) {
         LinearLayout summary = ui.card(body);
         ui.line(summary, "Summary", 18, UI.TEXT, true, 0);
-        ui.line(summary, Night.format(n.start, "EEEE, MMMM d, yyyy"), 14, UI.MUTED, false, 7);
+        LinearLayout dateTimeRow = ui.row();
+        dateTimeRow.setGravity(Gravity.CENTER_VERTICAL);
+        ui.add(summary, dateTimeRow, 7);
+        LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(ui.dp(14), ui.dp(14));
+        calLp.rightMargin = ui.dp(5);
+        dateTimeRow.addView(new UI.Glyph(a, "Calendar", UI.MUTED), calLp);
+        ui.weighted(dateTimeRow, ui.text(compactDates(n.start, n.end), 13, UI.MUTED, false));
+        LinearLayout.LayoutParams clkLp = new LinearLayout.LayoutParams(ui.dp(14), ui.dp(14));
+        clkLp.leftMargin = ui.dp(8);
+        clkLp.rightMargin = ui.dp(4);
+        dateTimeRow.addView(new UI.Glyph(a, "History", UI.MUTED), clkLp);
+        dateTimeRow.addView(ui.text(
+            Night.format(n.start, "HH:mm") + " – " + Night.format(n.end, "HH:mm"),
+            13, UI.MUTED, false));
         LinearLayout metrics = ui.row();
-        ui.add(summary, metrics, 8);
-        metric(metrics, "Sleep duration", Night.durationText(n.duration), UI.durationColor(n.duration));
+        ui.add(summary, metrics, 10);
+        metric(metrics, "Duration", Night.durationText(n.duration), UI.durationColor(n.duration));
         View space = new View(a);
         metrics.addView(space, new LinearLayout.LayoutParams(ui.dp(8), 1));
-        metric(metrics, "Sound episodes", "" + n.episodes.size(),
+        metric(metrics, "Episodes", "" + n.episodes.size(),
             n.pendingMs > 0 ? UI.MUTED : UI.countColor(n.episodes.size()));
-        ui.line(summary, "◷  " + Night.format(n.start, "HH:mm") + " – " + Night.format(n.end, "HH:mm"),
-            14, UI.MUTED, false, 9);
+        View space2 = new View(a);
+        metrics.addView(space2, new LinearLayout.LayoutParams(ui.dp(8), 1));
+        ratingMetric(metrics, n);
+        List<String> tags = new ArrayList<>();
+        for (int i = 0; i < Night.TAGS.length; i++)
+            if ((n.tags & (1 << i)) != 0)
+                tags.add(Night.TAGS[i]);
+        if (!tags.isEmpty()) {
+            LinearLayout tagRow = ui.row();
+            tagRow.setGravity(Gravity.TOP);
+            ui.add(summary, tagRow, 6);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(ui.dp(15), ui.dp(15));
+            iconLp.topMargin = ui.dp(2);
+            iconLp.rightMargin = ui.dp(6);
+            tagRow.addView(new UI.Glyph(a, "Tag", UI.MUTED), iconLp);
+            TextView tagsView = ui.text(String.join(" · ", tags), 14, UI.MUTED, false);
+            ui.weighted(tagRow, tagsView);
+            tagRow.setOnClickListener(v -> {
+                if (!a.busy()) checkIn(n);
+            });
+        }
+        if (!n.note.isEmpty()) {
+            LinearLayout noteRow = ui.row();
+            noteRow.setGravity(Gravity.TOP);
+            ui.add(summary, noteRow, 6);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(ui.dp(15), ui.dp(15));
+            iconLp.topMargin = ui.dp(3);
+            iconLp.rightMargin = ui.dp(6);
+            noteRow.addView(new UI.Glyph(a, "Note", UI.MUTED), iconLp);
+            TextView noteView = ui.text(n.note, 15, UI.TEXT, false);
+            ui.weighted(noteRow, noteView);
+            noteView.setMaxLines(4);
+            noteView.setVerticalScrollBarEnabled(true);
+            noteView.setMovementMethod(new android.text.method.ScrollingMovementMethod());
+            noteView.setOnTouchListener((v, event) -> {
+                if (v.canScrollVertically(1) || v.canScrollVertically(-1))
+                    v.getParent().requestDisallowInterceptTouchEvent(
+                        event.getAction() != android.view.MotionEvent.ACTION_UP
+                            && event.getAction() != android.view.MotionEvent.ACTION_CANCEL);
+                return false;
+            });
+            noteView.setOnClickListener(v -> {
+                if (!a.busy()) checkIn(n);
+            });
+        }
         if (n.sample)
             ui.line(summary, "Sample session · Audio unavailable", 13, UI.MUTED, false, 6);
         if (!n.gaps.isEmpty()) {
@@ -94,23 +150,6 @@ final class Detail {
         fullRecording = n.full && full.isFile() ? full : null;
         fullWave = null;
         fullTime = null;
-        LinearLayout check = ui.card(body);
-        LinearLayout heading = ui.row();
-        check.addView(heading);
-        ui.weighted(heading, ui.text("Sleep rating", 18, UI.TEXT, true));
-        Button edit = ui.button(hasCheck(n) ? "Edit" : "Add", false, () -> checkIn(n));
-        heading.addView(edit);
-        ui.enable(edit, !a.busy());
-        if (n.rating > 0)
-            ui.line(check, "Rested  " + n.rating + "/5", 16, UI.ratingColor(n.rating), true, 6);
-        List<String> tags = new ArrayList<>();
-        for (int i = 0; i < Night.TAGS.length; i++)
-            if ((n.tags & (1 << i)) != 0)
-                tags.add(Night.TAGS[i]);
-        if (!tags.isEmpty())
-            ui.line(check, String.join(" · ", tags), 14, UI.MUTED, false, 6);
-        if (!n.note.isEmpty())
-            ui.line(check, n.note, 15, UI.TEXT, false, 6);
         if (n.id.equals(Analysis.running))
             a.progress =
                 ui.line(body, "Analyzing recording… " + Analysis.percent + "% · Keep Sleep tracker open.", 15,
@@ -133,10 +172,8 @@ final class Detail {
             String quiet = UI.db(Night.percentile(n.segments, .1)),
                    typical = UI.db(Night.percentile(n.segments, .5));
             String average = UI.db(Night.averageLevel(n.segments)), peak = peak(n.segments);
-            ui.line(levels, "Quiet  " + quiet + "      Typical  " + typical, 14, UI.TEXT, false, 10);
-            ui.line(levels, "Average  " + average + "      Peak  " + peak, 14, UI.TEXT, false, 6);
-            ui.line(levels, "Levels are relative to your microphone and depend on phone placement.", 13,
-                UI.MUTED, false, 9);
+            levelRow(levels, "Quiet", quiet, "Typical", typical, 10);
+            levelRow(levels, "Average", average, "Peak", peak, 6);
         } else
             ui.line(levels, "Level measurements are unavailable.", 14, UI.MUTED, false, 8);
         if (fullRecording != null) {
@@ -261,15 +298,21 @@ final class Detail {
             if (review.dismissed)
                 removedEpisodes.add(review);
         if (!removed.isEmpty() || !removedEpisodes.isEmpty()) {
+            View div = new View(a);
+            div.setBackgroundColor(UI.SOFT);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, ui.dp(1));
+            dlp.topMargin = ui.dp(8);
+            dlp.bottomMargin = ui.dp(4);
+            soundEpisodes.addView(div, dlp);
             ui.action(
-                body, (dismissed ? "Hide" : "Show") + " dismissed detections ("
+                soundEpisodes, (dismissed ? "Hide" : "Show") + " dismissed detections ("
                     + (removed.size() + removedEpisodes.size()) + ")", () -> {
                     dismissed = !dismissed;
                     a.render(true);
                 });
             if (dismissed) {
                 for (Night.EpisodeReview review : removedEpisodes)
-                    ui.enable(ui.action(body,
+                    ui.enable(ui.action(soundEpisodes,
                         "Restore " + reviewTitle(review.labels) + " · " + Night.format(review.start, "HH:mm:ss"),
                         () -> a.work(() -> a.archive.saveReview(n.id,
                             new Night.EpisodeReview(review.sound, review.start, review.end,
@@ -277,7 +320,7 @@ final class Detail {
                         !a.busy());
                 for (Night.Segment s : removed)
                     ui.enable(
-                        ui.action(body, "Restore " + s.titles() + " · " + Night.format(s.start, "HH:mm:ss"),
+                        ui.action(soundEpisodes, "Restore " + s.titles() + " · " + Night.format(s.start, "HH:mm:ss"),
                             () -> a.work(() -> a.archive.edit(n.id, s.id, s.labels, false))),
                         !a.busy());
             }
@@ -286,13 +329,68 @@ final class Detail {
     static boolean hasCheck(Night n) {
         return n.rating != 0 || n.tags != 0 || !n.note.isEmpty();
     }
+    private void levelRow(LinearLayout parent, String leftLabel, String leftVal,
+                          String rightLabel, String rightVal, int topDp) {
+        LinearLayout row = ui.row();
+        ui.add(parent, row, topDp);
+        levelCell(row, leftLabel, leftVal, 12);
+        levelCell(row, rightLabel, rightVal, 0);
+    }
+    private void levelCell(LinearLayout row, String label, String value, int rightMarginDp) {
+        LinearLayout cell = ui.row();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        if (rightMarginDp > 0)
+            lp.rightMargin = ui.dp(rightMarginDp);
+        row.addView(cell, lp);
+        ui.weighted(cell, ui.text(label, 14, UI.MUTED, false));
+        TextView val = ui.text(value, 14, UI.TEXT, false);
+        val.setGravity(Gravity.END);
+        cell.addView(val);
+    }
     private void metric(LinearLayout row, String label, String value, int color) {
         LinearLayout c = ui.column();
-        ui.pad(c, 12, 14);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        ui.pad(c, 10, 12);
         c.setBackground(ui.bg(UI.CARD, 16));
         ui.weighted(row, c);
-        ui.line(c, value, 23, color, true, 0);
-        ui.line(c, label, 13, UI.MUTED, false, 5);
+        ui.center(c, value, 20, color, true, 0);
+        ui.center(c, label, 12, UI.MUTED, false, 5);
+    }
+    private void ratingMetric(LinearLayout row, Night n) {
+        LinearLayout c = ui.column();
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        ui.pad(c, 10, 12);
+        c.setBackground(ui.bg(UI.CARD, 16));
+        ui.weighted(row, c);
+        String value = n.rating > 0 ? "" + n.rating : "Add";
+        int color = n.rating > 0 ? UI.ratingColor(n.rating) : UI.ACCENT;
+        ui.center(c, value, 20, color, true, 0);
+        FrameLayout labelBox = new FrameLayout(this.a);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.topMargin = ui.dp(5);
+        c.addView(labelBox, lp);
+        TextView labelView = ui.text("Rating", 12, UI.ACCENT, false);
+        labelView.setGravity(Gravity.CENTER);
+        ui.pad(labelView, 14, 0);
+        labelBox.addView(labelView, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        UI.Glyph pencil = new UI.Glyph(a, "Pencil", UI.ACCENT);
+        FrameLayout.LayoutParams penLp = new FrameLayout.LayoutParams(ui.dp(11), ui.dp(11),
+            Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        labelBox.addView(pencil, penLp);
+        c.setContentDescription(n.rating > 0 ? "Edit sleep rating, " + n.rating + " out of 5" : "Add sleep rating");
+        c.setFocusable(true);
+        c.setClickable(true);
+        c.setOnClickListener(v -> checkIn(n));
+        ui.enable(c, !a.busy());
+    }
+    private static String compactDates(long startMs, long endMs) {
+        java.time.ZonedDateTime start = Night.local(startMs);
+        java.time.ZonedDateTime end = Night.local(endMs);
+        if (start.toLocalDate().equals(end.toLocalDate()))
+            return Night.format(startMs, "EEE, MMM d, yyyy");
+        if (start.getYear() == end.getYear())
+            return Night.format(startMs, "EEE, MMM d") + " – " + Night.format(endMs, "EEE, MMM d") + ", " + end.getYear();
+        return Night.format(startMs, "EEE, MMM d, yyyy") + " – " + Night.format(endMs, "EEE, MMM d, yyyy");
     }
     private void interruptions(Night n) {
         LinearLayout rows = ui.column();
@@ -319,10 +417,10 @@ final class Detail {
     }
     private void checkIn(Night n) {
         LinearLayout form = ui.column();
-        ui.pad(form, 20, 8);
-        ui.line(form, "How rested do you feel?", 16, UI.TEXT, true, 4);
+        ui.pad(form, 20, 12);
+        ui.line(form, "How rested do you feel?", 15, UI.TEXT, true, 0);
         LinearLayout choices = ui.row();
-        ui.add(form, choices, 6);
+        ui.add(form, choices, 10);
         int[] rating = {n.rating};
         Button[] buttons = new Button[6];
         for (int i = 0; i <= 5; i++) {
@@ -337,24 +435,28 @@ final class Detail {
             ui.weighted(choices, buttons[i]);
         }
         buttons[n.rating].performClick();
-        ui.line(form, "1 · Not rested      5 · Very rested", 13, UI.MUTED, false, 8);
+        ui.line(form, "1 · Not rested      5 · Very rested", 12, UI.MUTED, false, 8);
+        ui.line(form, "Notes", 14, UI.MUTED, true, 18);
         EditText notes = new EditText(a);
         notes.setHint("Add a note");
         notes.setText(n.note);
+        notes.setTextSize(15);
+        notes.setTextColor(UI.TEXT);
+        notes.setHintTextColor(UI.MUTED);
+        notes.setBackground(ui.bg(UI.CARD, 12));
+        ui.pad(notes, 12, 10);
+        notes.setGravity(Gravity.TOP | Gravity.START);
         notes.setMinLines(2);
-        ui.add(form, notes, 12);
+        notes.setMaxLines(3);
+        notes.setVerticalScrollBarEnabled(true);
+        ui.add(form, notes, 8);
+        ui.line(form, "Tags", 14, UI.MUTED, true, 18);
         boolean[] tags = new boolean[Night.TAGS.length];
-        ui.line(form, "Food and drink", 14, UI.MUTED, true, 14);
-        for (int i = 0; i < 5; i++) {
-            int index = Night.TAG_ORDER[i];
+        ViewGroup chipFlow = tagFlowLayout();
+        ui.add(form, chipFlow, 8);
+        for (int index : Night.TAG_ORDER) {
             tags[index] = (n.tags & (1 << index)) != 0;
-            ui.toggle(form, Night.TAGS[index], tags[index], on -> tags[index] = on);
-        }
-        ui.line(form, "Sleep and health", 14, UI.MUTED, true, 14);
-        for (int i = 5; i < Night.TAG_ORDER.length; i++) {
-            int index = Night.TAG_ORDER[i];
-            tags[index] = (n.tags & (1 << index)) != 0;
-            ui.toggle(form, Night.TAGS[index], tags[index], on -> tags[index] = on);
+            chipFlow.addView(tagChip(Night.TAGS[index], tags[index], on -> tags[index] = on));
         }
         ScrollView sc = new ScrollView(a);
         sc.addView(form);
@@ -375,6 +477,71 @@ final class Detail {
             .create();
         dialog.show();
         ui.styleDialog(dialog);
+    }
+    private ViewGroup tagFlowLayout() {
+        final int gap = ui.dp(8);
+        return new ViewGroup(a) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int maxWidth = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                    ? Integer.MAX_VALUE : MeasureSpec.getSize(widthMeasureSpec);
+                int x = 0, y = 0, rowHeight = 0;
+                int childWidthSpec = MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST);
+                int childHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    child.measure(childWidthSpec, childHeightSpec);
+                    int cw = child.getMeasuredWidth(), ch = child.getMeasuredHeight();
+                    if (x > 0 && x + cw > maxWidth) {
+                        x = 0;
+                        y += rowHeight + gap;
+                        rowHeight = 0;
+                    }
+                    x += cw + gap;
+                    rowHeight = Math.max(rowHeight, ch);
+                }
+                setMeasuredDimension(resolveSize(maxWidth, widthMeasureSpec),
+                    resolveSize(y + rowHeight, heightMeasureSpec));
+            }
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                int maxWidth = r - l, x = 0, y = 0, rowHeight = 0;
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    int cw = child.getMeasuredWidth(), ch = child.getMeasuredHeight();
+                    if (x > 0 && x + cw > maxWidth) {
+                        x = 0;
+                        y += rowHeight + gap;
+                        rowHeight = 0;
+                    }
+                    child.layout(x, y, x + cw, y + ch);
+                    x += cw + gap;
+                    rowHeight = Math.max(rowHeight, ch);
+                }
+            }
+        };
+    }
+    private TextView tagChip(String title, boolean initial, java.util.function.Consumer<Boolean> onChange) {
+        final boolean[] selected = {initial};
+        TextView chip = ui.text(title, 13, UI.TEXT, false);
+        ui.pad(chip, 12, 8);
+        Runnable style = () -> {
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(ui.dp(18));
+            bg.setColor(selected[0] ? UI.ACCENT : UI.CARD);
+            bg.setStroke(ui.dp(1), selected[0] ? UI.ACCENT : 0x33c4ccff);
+            chip.setBackground(bg);
+            chip.setTextColor(selected[0] ? UI.BG : UI.TEXT);
+        };
+        style.run();
+        chip.setFocusable(true);
+        chip.setClickable(true);
+        chip.setOnClickListener(v -> {
+            selected[0] = !selected[0];
+            style.run();
+            onChange.accept(selected[0]);
+        });
+        return chip;
     }
     private static String peak(List<Night.Segment> segs) {
         double peak = segs.stream().mapToDouble(s -> s.peak).max().orElse(0);
@@ -435,6 +602,21 @@ final class Detail {
         titleView.setText(coloredTitle(labels, e.sound));
         ui.line(head, Night.format(e.start, "HH:mm:ss") + " · ~" + Night.durationText(e.end - e.start),
             13, UI.MUTED, false, 3);
+        FrameLayout more = new FrameLayout(a);
+        more.setContentDescription("Episode options");
+        more.setFocusable(true);
+        more.setClickable(true);
+        android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+        ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        ring.setStroke(ui.dp(1), UI.ACCENT);
+        more.setBackground(ring);
+        more.addView(new UI.Glyph(a, "More", UI.ACCENT),
+            new FrameLayout.LayoutParams(ui.dp(16), ui.dp(16), Gravity.CENTER));
+        ui.enable(more, !a.busy());
+        more.setOnClickListener(v -> showEpisodeMenu(v, n, e, key));
+        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24));
+        moreLp.rightMargin = ui.dp(6);
+        headRow.addView(more, moreLp);
         TextView chevron = ui.text(open ? "⌃" : "⌄", 16, UI.ACCENT, true);
         ui.pad(chevron, 6, 4);
         headRow.addView(chevron);
@@ -479,26 +661,14 @@ final class Detail {
         for (Night.Segment s : n.segments)
             if ((s.start >= e.start - 60000 && s.start < e.start
                     || s.start >= e.end && s.start < e.end + 60000)
-                && !e.clips.contains(s))
+                && e.clips.stream().noneMatch(clip -> clip.start == s.start))
                 nearby.add(s);
-        LinearLayout metaRow = ui.row();
-        ui.add(c, metaRow, 6);
-        String deltaText = "";
         if (!nearby.isEmpty()) {
             long delta = Math.round(avg - Night.percentile(nearby, .1));
-            deltaText = delta == 0 ? "Same level as nearby background"
-                                   : Math.abs(delta) + " dB " + (delta > 0 ? "above" : "below")
-                    + " nearby background";
+            String deltaText = delta == 0 ? "Same level as nearby background"
+                : Math.abs(delta) + " dB " + (delta > 0 ? "above" : "below") + " nearby background";
+            ui.line(c, deltaText, 13, UI.MUTED, false, 6);
         }
-        ui.weighted(metaRow, ui.text(deltaText, 13, UI.MUTED, false));
-        FrameLayout more = ui.iconButton("More", UI.ACCENT, UI.CARD, "Episode options", () -> {});
-        android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
-        ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        ring.setStroke(ui.dp(1), UI.ACCENT);
-        more.setBackground(ring);
-        ui.enable(more, !a.busy());
-        more.setOnClickListener(v -> showEpisodeMenu(v, n, e, key));
-        metaRow.addView(more, new LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)));
     }
     private static String episodeKey(Night.Episode e) {
         return e.review == null ? e.sound.ordinal() + ":" + e.start : e.review.id();
@@ -586,13 +756,6 @@ final class Detail {
             popup.dismiss();
             reviewLabels(n, e);
         });
-        if (n.duration > 0)
-            addMenuItem(panel, "Show on recording", UI.TEXT, () -> {
-                popup.dismiss();
-                highlightedEpisodeKey = key;
-                pendingRecordingScroll = true;
-                a.render(true);
-            });
         View div = new View(a);
         div.setBackgroundColor(UI.SOFT);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, ui.dp(1));

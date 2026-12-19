@@ -22,7 +22,7 @@ struct TrackView: View {
                 let height = max(0, geometry.size.height)
                 let diameter = max(0, min(370, geometry.size.width, height * 0.54))
                 let remainingHeight = max(0, height - diameter)
-                let topSpace = remainingHeight * 0.08
+                let topSpace = remainingHeight * 0.14
                 let bottomSpace = remainingHeight - topSpace
 
                 VStack(spacing: 0) {
@@ -46,7 +46,7 @@ struct TrackView: View {
                             }
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 46)
+                        .padding(.top, 52)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(height: bottomSpace)

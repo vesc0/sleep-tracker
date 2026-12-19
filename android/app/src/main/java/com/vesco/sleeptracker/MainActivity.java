@@ -522,7 +522,7 @@ public final class MainActivity extends Activity {
                     params.height = diameter;
                     dial.setLayoutParams(params);
                 }
-                int topHeight = Math.max(0, Math.round((height - diameter) * .08f));
+                int topHeight = Math.max(0, Math.round((height - diameter) * .16f));
                 ViewGroup.LayoutParams spacer = topSpace.getLayoutParams();
                 if (spacer.height != topHeight) {
                     spacer.height = topHeight;
@@ -545,7 +545,7 @@ public final class MainActivity extends Activity {
         LinearLayout row = ui.row();
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
-        rowParams.topMargin = ui.dp(46);
+        rowParams.topMargin = ui.dp(54);
         body.addView(row, rowParams);
         summaryColumn(row, "Bed", goal ? 0xff7a6cff : 0, "Bedtime goal", goal ? UI.clock(bed) : "Off");
         summaryDivider(row);
@@ -637,7 +637,7 @@ public final class MainActivity extends Activity {
     private void alarmControls(long savedAlarm) {
         if (alarmDraftMinutes == null)
             return;
-        TextView exactTime = ui.center(body, "Set exact time", 16, UI.ACCENT, false, 4);
+        TextView exactTime = ui.center(body, "Set exact time", 16, UI.ACCENT, false, 48);
         exactTime.setMinimumHeight(ui.dp(44));
         exactTime.setOnClickListener(v -> ui.timePicker(alarmDraftMinutes, minutes -> {
             alarmDraftMinutes = minutes;

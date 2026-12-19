@@ -328,6 +328,30 @@ final class UI {
                     canvas.drawPath(pen, p);
                     canvas.drawLine(14f, 6f, 18f, 10f, p);
                     break;
+                case "Tag":
+                    Path tag = new Path();
+                    tag.moveTo(4f, 4f);
+                    tag.lineTo(11.5f, 4f);
+                    tag.lineTo(20f, 12.5f);
+                    tag.lineTo(12.5f, 20f);
+                    tag.lineTo(4f, 11.5f);
+                    tag.close();
+                    canvas.drawPath(tag, p);
+                    p.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(8.5f, 8.5f, 1.3f, p);
+                    break;
+                case "Note":
+                    canvas.drawRoundRect(5f, 3.5f, 19f, 20.5f, 2f, 2f, p);
+                    canvas.drawLine(8.5f, 8.5f, 15.5f, 8.5f, p);
+                    canvas.drawLine(8.5f, 12f, 15.5f, 12f, p);
+                    canvas.drawLine(8.5f, 15.5f, 12.5f, 15.5f, p);
+                    break;
+                case "Calendar":
+                    canvas.drawRoundRect(4f, 5.5f, 20f, 20f, 2f, 2f, p);
+                    canvas.drawLine(4f, 10f, 20f, 10f, p);
+                    canvas.drawLine(8.5f, 3.5f, 8.5f, 7f, p);
+                    canvas.drawLine(15.5f, 3.5f, 15.5f, 7f, p);
+                    break;
                 default:
                     Path moon = new Path();
                     moon.moveTo(15, 3);
