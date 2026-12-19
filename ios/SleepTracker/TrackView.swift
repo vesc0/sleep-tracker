@@ -13,49 +13,155 @@ struct TrackView: View {
     private var listening: Bool { model.startedAt != nil && model.pausedReason == nil }
     private var busy: Bool { model.isBusy || model.managingAudio || model.analyzingID != nil }
 
-    var body: some View {
-        GeometryReader { geometry in
-            let height = max(0, geometry.size.height)
-            let diameter = max(0, min(344, geometry.size.width, height / 2))
-            let spaceAroundDial = (height - diameter) / 2
+    private let bedtimeGoalColor = Color(red: 0.48, green: 0.42, blue: 1.0)
+    private let wakeGoalColor = Color(red: 1.0, green: 0.70, blue: 0.28)
 
-            VStack(spacing: 0) {
-                Color.clear.frame(height: spaceAroundDial)
-                dial(diameter: diameter)
-                ScrollView {
-                    VStack(spacing: 16) {
-                        if let reason = model.pausedReason {
-                            VStack {
-                                Text(reason).font(.footnote).foregroundStyle(muted)
-                                Button("Resume listening") { model.resumeRecording() }
-                                    .disabled(busy)
+    var body: some View {
+        NavigationStack {
+            GeometryReader { geometry in
+                let height = max(0, geometry.size.height)
+                let diameter = max(0, min(370, geometry.size.width, height * 0.54))
+                let remainingHeight = max(0, height - diameter)
+                let topSpace = remainingHeight * 0.08
+                let bottomSpace = remainingHeight - topSpace
+
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: topSpace)
+                    dial(diameter: diameter)
+                    ScrollView {
+                        VStack(spacing: 18) {
+                            if draft == nil {
+                                scheduleSummary
                             }
-                            .multilineTextAlignment(.center)
+                            if let reason = model.pausedReason {
+                                VStack {
+                                    Text(reason).font(.footnote).foregroundStyle(muted)
+                                    Button("Resume listening") { model.resumeRecording() }
+                                        .disabled(busy)
+                                }
+                                .multilineTextAlignment(.center)
+                            }
+                            if #available(iOS 26, *) {
+                                WakeAlarmControl(alarm: $alarm, draft: $draft, saving: $savingAlarm, defaultTime: defaultAlarmTime)
+                            }
                         }
-                        if #available(iOS 26, *) {
-                            WakeAlarmControl(alarm: $alarm, draft: $draft, saving: $savingAlarm, defaultTime: defaultAlarmTime)
-                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 46)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 16)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: bottomSpace)
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: spaceAroundDial)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(nightBackground.ignoresSafeArea())
+            .navigationTitle("Sleep Tracker")
+            .navigationBarTitleDisplayMode(.large)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(nightBackground.ignoresSafeArea())
         .toolbarBackground(nightBackground, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
     }
 
+    private var scheduleSummary: some View {
+        let alarmTime = alarm.map { $0.formatted(date: .omitted, time: .shortened) } ?? "Set"
+        let bedTime = schedule.enabled
+            ? (Calendar.current.clockTime(minutes: schedule.bedtimeMinutes)?.formatted(date: .omitted, time: .shortened) ?? "Off")
+            : "Off"
+        let wakeTime = schedule.enabled
+            ? (Calendar.current.clockTime(minutes: schedule.wakeMinutes)?.formatted(date: .omitted, time: .shortened) ?? "Off")
+            : "Off"
+
+        return HStack(spacing: 0) {
+            summaryColumn(icon: "bed.double.fill", dot: schedule.enabled ? bedtimeGoalColor : nil, label: "Bedtime goal", value: bedTime)
+            divider
+            alarmSummaryColumn(value: alarmTime)
+            divider
+            summaryColumn(icon: "sunrise.fill", dot: schedule.enabled ? wakeGoalColor : nil, label: "Wake-up goal", value: wakeTime)
+        }
+        .frame(maxWidth: 420)
+    }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(accent.opacity(0.18))
+            .frame(width: 1, height: 98)
+    }
+
+    private func summaryColumn(icon: String, dot: Color?, label: String, value: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(accent)
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(muted)
+                .overlay(alignment: .leading) {
+                    if let dot {
+                        Circle().fill(dot).frame(width: 7, height: 7).offset(x: -11)
+                    }
+                }
+            Text(value)
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, minHeight: 130)
+    }
+
+    @ViewBuilder
+    private func alarmSummaryColumn(value: String) -> some View {
+        let content = VStack(spacing: 12) {
+            Image(systemName: "alarm")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(accent)
+            Text("Alarm")
+                .font(.caption)
+                .foregroundStyle(muted)
+            HStack(spacing: 4) {
+                Text(value)
+                    .font(.body.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(alarm == nil ? accent : .white)
+                if #available(iOS 26, *) {
+                    Image(systemName: "pencil")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(accent.opacity(0.8))
+                }
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.vertical, 18)
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, minHeight: 130)
+
+        if #available(iOS 26, *) {
+            Button { draft = alarm ?? defaultAlarmTime } label: {
+                content
+                    .background(surface, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(accent.opacity(0.25), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 4)
+            .accessibilityLabel(alarm == nil ? "Set wake-up alarm" : "Edit wake-up alarm, \(value)")
+        } else {
+            content
+        }
+    }
+
     private func dial(diameter: CGFloat) -> some View {
         ZStack {
-            ClockFace(listening: listening, alarmMinutes: (draft ?? alarm).map(clockMinutes),
-                      goalMinutes: schedule.enabled ? schedule.wakeMinutes : nil)
+            ClockFace(listening: listening,
+                      alarmMinutes: (draft ?? alarm).map(clockMinutes),
+                      bedGoalMinutes: schedule.enabled ? schedule.bedtimeMinutes : nil,
+                      wakeGoalMinutes: schedule.enabled ? schedule.wakeMinutes : nil,
+                      bedGoalColor: bedtimeGoalColor,
+                      wakeGoalColor: wakeGoalColor)
 
             if let draft {
                 VStack(spacing: 6) {
@@ -72,7 +178,7 @@ struct TrackView: View {
             }
 
             if #available(iOS 26, *),
-               let handleTime = draft ?? alarm ?? (schedule.enabled ? defaultAlarmTime : nil) {
+               let handleTime = draft ?? alarm {
                 AlarmHandle(time: handleTime, diameter: diameter) { draft = $0 }
                     .allowsHitTesting(!savingAlarm)
             }
@@ -151,12 +257,19 @@ private func clockMinutes(_ date: Date) -> Int {
     return calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
 }
 
-private func bandInset(_ diameter: CGFloat) -> CGFloat { diameter * 0.103 }
+private func bandInset(_ diameter: CGFloat) -> CGFloat { diameter * 0.148 }
 
 private struct ClockFace: View {
     var listening: Bool
     var alarmMinutes: Int?
-    var goalMinutes: Int?
+    var bedGoalMinutes: Int?
+    var wakeGoalMinutes: Int?
+    var bedGoalColor: Color
+    var wakeGoalColor: Color
+
+    private var uses24Hour: Bool {
+        !(DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") ?? false)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -166,56 +279,85 @@ private struct ClockFace: View {
                                              center: .center, startRadius: 0, endRadius: diameter / 2))
                 Circle().strokeBorder(accent.opacity(listening ? 0.9 : 0.38), lineWidth: 1.2)
                     .shadow(color: listening ? accent : .clear, radius: 5)
-                ForEach([0.46, 0.61], id: \.self) { scale in
+                ForEach([0.42, 0.56], id: \.self) { scale in
                     Circle().stroke(accent.opacity(0.10)).scaleEffect(scale)
                 }
-                ForEach(0..<60, id: \.self) { tick in
+                ForEach(0..<120, id: \.self) { tick in
                     let major = tick.isMultiple(of: 5)
                     let length: CGFloat = major ? 7 : 4
-                    Capsule().fill(accent.opacity(major ? 0.9 : 0.5))
+                    Capsule().fill(accent.opacity(major ? 0.9 : 0.45))
                         .frame(width: major ? 1.5 : 1, height: length)
                         .offset(y: -diameter / 2 + 3 + length / 2)
-                        .rotationEffect(.degrees(Double(tick) * 6))
+                        .rotationEffect(.degrees(Double(tick) * 3))
                 }
-                ForEach([12, 3, 6, 9], id: \.self) { hour in
-                    let angle = Double(hour) * .pi / 6
-                    Text(String(hour)).font(.system(size: diameter * 0.055))
-                        .offset(x: sin(angle) * diameter * 0.443, y: -cos(angle) * diameter * 0.443)
+                if let bedGoalMinutes {
+                    goalTick(minutes: bedGoalMinutes, diameter: diameter, color: bedGoalColor)
                 }
-                if let target = alarmMinutes ?? goalMinutes {
+                if let wakeGoalMinutes {
+                    goalTick(minutes: wakeGoalMinutes, diameter: diameter, color: wakeGoalColor)
+                }
+                ForEach([0, 6, 12, 18], id: \.self) { hour in
+                    let angle = Double(hour) * .pi / 12
+                    hourLabel(for: hour, diameter: diameter)
+                        .offset(x: sin(angle) * diameter * 0.418, y: -cos(angle) * diameter * 0.418)
+                }
+                if let alarmMinutes {
                     TimelineView(.everyMinute) { tick in
                         let start = clockMinutes(tick.date)
-                        let remaining = (target - start + 1440) % 1440
+                        let remaining = (alarmMinutes - start + 1440) % 1440
                         let inset = bandInset(diameter)
                         let width = diameter * 0.038
                         ZStack {
                             Circle().inset(by: inset)
-                                .stroke(accent.opacity(remaining >= 720 ? 0.55 : 0.17), lineWidth: width)
+                                .stroke(accent.opacity(0.17), lineWidth: width)
                             Circle().inset(by: inset)
-                                .trim(from: 0, to: CGFloat(remaining % 720) / 720)
+                                .trim(from: 0, to: CGFloat(remaining) / 1440)
                                 .stroke(accent, style: StrokeStyle(lineWidth: width, lineCap: .round))
-                                .rotationEffect(.degrees(Double(start) / 2 - 90))
-                            Capsule().fill(.white).frame(width: 2, height: width * 0.7)
-                                .offset(y: -diameter / 2 + inset)
-                                .rotationEffect(.degrees(Double(start) / 2))
+                                .rotationEffect(.degrees(Double(start) / 4 - 90))
+                            dialMarker(minutes: start, diameter: diameter,
+                                       color: Color(red: 0.357, green: 0.424, blue: 1.0),
+                                       systemImage: "moon.fill")
+                            dialMarker(minutes: alarmMinutes, diameter: diameter,
+                                       color: Color(red: 0.949, green: 0.824, blue: 0.608),
+                                       systemImage: "alarm.fill")
                         }
                     }
-                }
-                if let goalMinutes {
-                    Circle().fill(nightBackground)
-                        .overlay(Circle().strokeBorder(Color.mint, lineWidth: 2))
-                        .frame(width: 24, height: 24)
-                        .offset(y: -diameter / 2 + bandInset(diameter))
-                        .rotationEffect(.degrees(Double(goalMinutes) / 2))
-                }
-                if let alarmMinutes {
-                    Circle().fill(accent).frame(width: 18, height: 18)
-                        .offset(y: -diameter / 2 + bandInset(diameter))
-                        .rotationEffect(.degrees(Double(alarmMinutes) / 2))
                 }
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private func goalTick(minutes: Int, diameter: CGFloat, color: Color) -> some View {
+        let length: CGFloat = 11
+        return Capsule()
+            .fill(color)
+            .frame(width: 2.8, height: length)
+            .offset(y: -diameter / 2 + 2 + length / 2)
+            .rotationEffect(.degrees(Double(minutes) / 4))
+    }
+
+    private func hourLabel(for hour: Int, diameter: CGFloat) -> Text {
+        let numberSize = diameter * 0.055
+        if uses24Hour {
+            return Text(String(hour)).font(.system(size: numberSize, weight: .semibold))
+        }
+        let number = hour % 12 == 0 ? "12" : String(hour % 12)
+        let period = hour < 12 ? "AM" : "PM"
+        return Text(number).font(.system(size: numberSize, weight: .semibold))
+            + Text(" " + period).font(.system(size: diameter * 0.036, weight: .semibold))
+    }
+
+    private func dialMarker(minutes: Int, diameter: CGFloat, color: Color, systemImage: String) -> some View {
+        let angle = Double(minutes) * .pi / 720
+        let radius = diameter / 2 - bandInset(diameter)
+        return ZStack {
+            Circle().fill(color).frame(width: 26, height: 26)
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .offset(x: radius * sin(angle), y: -radius * cos(angle))
     }
 }
 
@@ -225,7 +367,7 @@ private struct AlarmHandle: View {
     let change: (Date) -> Void
 
     var body: some View {
-        let angle = Double(clockMinutes(time)) * .pi / 360
+        let angle = Double(clockMinutes(time)) * .pi / 720
         let radius = diameter / 2 - bandInset(diameter)
         Circle().fill(.clear)
             .frame(width: 48, height: 48)
@@ -241,11 +383,9 @@ private struct AlarmHandle: View {
         let dy = point.y - diameter / 2
         guard hypot(dx, dy) > diameter / 4 else { return }
         let turns = atan2(dx, -dy) / (2 * .pi)
-        let snapped = (Int((turns * 144).rounded()) * 5 + 720) % 720
+        let snapped = (Int((turns * 288).rounded()) * 5 + 1440) % 1440
         let current = clockMinutes(time)
-        // Follow the shortest movement around the face, including across noon or midnight.
-        let delta = (snapped - current % 720 + 1080) % 720 - 360
-        if delta != 0, let time = Calendar.current.clockTime(minutes: (current + delta + 1440) % 1440) {
+        if snapped != current, let time = Calendar.current.clockTime(minutes: snapped) {
             change(time)
         }
     }
@@ -295,19 +435,6 @@ private struct WakeAlarmControl: View {
                     if let error {
                         Text(error).font(.footnote).multilineTextAlignment(.center)
                     }
-                }
-            } else {
-                Button { draft = alarm ?? defaultTime } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "alarm")
-                        if let alarm {
-                            Text("Alarm · \(alarm.formatted(date: .omitted, time: .shortened))")
-                        } else {
-                            Text("Set alarm")
-                        }
-                        Image(systemName: "chevron.right").font(.caption)
-                    }
-                    .frame(minHeight: 44)
                 }
             }
         }

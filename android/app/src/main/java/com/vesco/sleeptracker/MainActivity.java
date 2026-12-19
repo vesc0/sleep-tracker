@@ -418,6 +418,10 @@ public final class MainActivity extends Activity {
     private void track() {
         boolean active = RecordingService.active, paused = RecordingService.paused != null;
         boolean listening = active && !paused;
+        TextView screenTitle = ui.text("Sleep Tracker", 32, UI.TEXT, true);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
+        titleParams.bottomMargin = ui.dp(8);
+        body.addView(screenTitle, titleParams);
         View topSpace = new View(this);
         LinearLayout.LayoutParams topSpaceParams = new LinearLayout.LayoutParams(-1, 0);
         body.addView(topSpace, topSpaceParams);
@@ -474,7 +478,8 @@ public final class MainActivity extends Activity {
         boolean goal = prefs.getBoolean("goal", false);
         int bed = prefs.getInt("bed", 1380);
         int wake = prefs.getInt("wake", (bed + 480) % 1440);
-        View dial = ui.dial(active, paused, goal, wake, clockAlarmMinute, center, tap,
+        final boolean showSummary = alarmDraftMinutes == null;
+        View dial = ui.dial(active, paused, goal, bed, wake, clockAlarmMinute, center, tap,
             alarmDraftMinutes == null ? null : m -> {
                 alarmDraftMinutes = m;
                 alarmError = null;
@@ -506,24 +511,26 @@ public final class MainActivity extends Activity {
         });
         dial.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
                 int viewport = scroll.getHeight();
-                int height = viewport - body.getPaddingTop() - body.getPaddingBottom();
+                int height = viewport - body.getPaddingTop() - body.getPaddingBottom() - screenTitle.getHeight() - ui.dp(8);
                 int width = body.getWidth() - body.getPaddingLeft() - body.getPaddingRight();
                 if (height <= 0 || width <= 0)
                     return;
-                int diameter = Math.min(ui.dp(344), Math.min(width, height / 2));
+                int diameter = Math.min(ui.dp(370), Math.min(width, Math.round(height * .54f)));
                 body.setMinimumHeight(viewport);
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) dial.getLayoutParams();
                 if (params.height != diameter) {
                     params.height = diameter;
                     dial.setLayoutParams(params);
                 }
-                int topHeight = Math.max(0, (height - diameter) / 2);
+                int topHeight = Math.max(0, Math.round((height - diameter) * .08f));
                 ViewGroup.LayoutParams spacer = topSpace.getLayoutParams();
                 if (spacer.height != topHeight) {
                     spacer.height = topHeight;
                     topSpace.setLayoutParams(spacer);
                 }
         });
+        if (showSummary)
+            scheduleSummaryRow(goal, bed, wake, savedAlarm);
         if (active) {
             if (paused) {
                 ui.center(body, RecordingService.paused, 14, UI.MUTED, false, 12);
@@ -532,35 +539,104 @@ public final class MainActivity extends Activity {
         }
         alarmControls(savedAlarm);
     }
+    private void scheduleSummaryRow(boolean goal, int bed, int wake, long savedAlarm) {
+        boolean exists = savedAlarm > System.currentTimeMillis();
+        int defaultWake = prefs.getInt("wake", (bed + 480) % 1440);
+        LinearLayout row = ui.row();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+        rowParams.topMargin = ui.dp(46);
+        body.addView(row, rowParams);
+        summaryColumn(row, "Bed", goal ? 0xff7a6cff : 0, "Bedtime goal", goal ? UI.clock(bed) : "Off");
+        summaryDivider(row);
+        alarmSummaryColumn(row, exists ? UI.clock(alarmMinute(savedAlarm)) : "Set", exists, savedAlarm, defaultWake);
+        summaryDivider(row);
+        summaryColumn(row, "Sunrise", goal ? 0xffffb347 : 0, "Wake-up goal", goal ? UI.clock(wake) : "Off");
+    }
+    private void summaryDivider(LinearLayout row) {
+        View line = new View(this);
+        line.setBackgroundColor(0x2ec4ccff);
+        row.addView(line, new LinearLayout.LayoutParams(ui.dp(1), ui.dp(98)));
+    }
+    private void summaryColumn(LinearLayout row, String glyph, int dotColor, String label, String value) {
+        LinearLayout col = ui.column();
+        col.setGravity(Gravity.CENTER);
+        col.setMinimumHeight(ui.dp(130));
+        ui.pad(col, 4, 18);
+        ui.weighted(row, col);
+        UI.Glyph icon = new UI.Glyph(this, glyph, UI.ACCENT);
+        col.addView(icon, new LinearLayout.LayoutParams(ui.dp(21), ui.dp(21)));
+        FrameLayout labelBox = new FrameLayout(this);
+        LinearLayout.LayoutParams labelBoxParams = new LinearLayout.LayoutParams(-2, -2);
+        labelBoxParams.topMargin = ui.dp(12);
+        col.addView(labelBox, labelBoxParams);
+        if (dotColor != 0) {
+            View dot = new View(this);
+            dot.setBackground(ui.bg(dotColor, 4));
+            FrameLayout.LayoutParams dotParams = new FrameLayout.LayoutParams(ui.dp(7), ui.dp(7),
+                Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            labelBox.addView(dot, dotParams);
+        }
+        TextView labelView = ui.text(label, 12, UI.MUTED, false);
+        labelView.setGravity(Gravity.CENTER);
+        ui.pad(labelView, 11, 0);
+        labelBox.addView(labelView, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        TextView valueView = ui.text(value, 16, UI.TEXT, true);
+        valueView.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(-2, -2);
+        valueParams.topMargin = ui.dp(12);
+        col.addView(valueView, valueParams);
+    }
+    private void alarmSummaryColumn(LinearLayout row, String value, boolean exists,
+                                    long savedAlarm, int defaultWake) {
+        LinearLayout col = ui.column();
+        col.setGravity(Gravity.CENTER);
+        col.setMinimumHeight(ui.dp(130));
+        ui.pad(col, 8, 18);
+        android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
+        cardBg.setColor(UI.SOFT);
+        cardBg.setCornerRadius(ui.dp(16));
+        cardBg.setStroke(ui.dp(1), 0x40c4ccff);
+        col.setBackground(cardBg);
+        LinearLayout.LayoutParams colParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        colParams.leftMargin = ui.dp(6);
+        colParams.rightMargin = ui.dp(6);
+        row.addView(col, colParams);
+        UI.Glyph icon = new UI.Glyph(this, "Alarm", UI.ACCENT);
+        col.addView(icon, new LinearLayout.LayoutParams(ui.dp(21), ui.dp(21)));
+        TextView labelView = ui.text("Alarm", 12, UI.MUTED, false);
+        labelView.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-2, -2);
+        labelParams.topMargin = ui.dp(12);
+        col.addView(labelView, labelParams);
+        LinearLayout valueRow = ui.row();
+        valueRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams valueRowParams = new LinearLayout.LayoutParams(-2, -2);
+        valueRowParams.topMargin = ui.dp(12);
+        col.addView(valueRow, valueRowParams);
+        TextView valueView = ui.text(value, 16, exists ? UI.TEXT : UI.ACCENT, true);
+        valueRow.addView(valueView);
+        UI.Glyph pencil = new UI.Glyph(this, "Pencil", UI.ACCENT);
+        LinearLayout.LayoutParams penParams = new LinearLayout.LayoutParams(ui.dp(12), ui.dp(12));
+        penParams.leftMargin = ui.dp(5);
+        valueRow.addView(pencil, penParams);
+        col.setContentDescription(exists ? "Edit wake-up alarm, " + value : "Set wake-up alarm");
+        col.setFocusable(true);
+        col.setClickable(true);
+        col.setOnClickListener(v -> {
+            alarmDraftMinutes = exists ? alarmMinute(savedAlarm) : defaultWake;
+            alarmError = null;
+            render(true);
+        });
+    }
     private int alarmMinute(long at) {
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(at);
         return calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE);
     }
     private void alarmControls(long savedAlarm) {
-        if (alarmDraftMinutes == null) {
-            boolean exists = savedAlarm > System.currentTimeMillis();
-            int bed = prefs.getInt("bed", 1380);
-            int defaultWake = prefs.getInt("wake", (bed + 480) % 1440);
-            LinearLayout row = ui.row();
-            row.setMinimumHeight(ui.dp(48));
-            row.setGravity(Gravity.CENTER);
-            UI.Glyph icon = new UI.Glyph(this, "Alarm", UI.ACCENT);
-            row.addView(icon, new LinearLayout.LayoutParams(ui.dp(23), ui.dp(23)));
-            TextView label = ui.text(exists ? "Alarm · " + UI.clock(alarmMinute(savedAlarm)) : "Set alarm",
-                16, UI.ACCENT, false);
-            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-2, -2);
-            labelParams.leftMargin = ui.dp(8);
-            row.addView(label, labelParams);
-            row.setOnClickListener(v -> {
-                alarmDraftMinutes = exists ? alarmMinute(savedAlarm) : defaultWake;
-                alarmError = null;
-                render(true);
-            });
-            row.setFocusable(true);
-            ui.add(body, row, 12);
+        if (alarmDraftMinutes == null)
             return;
-        }
         TextView exactTime = ui.center(body, "Set exact time", 16, UI.ACCENT, false, 4);
         exactTime.setMinimumHeight(ui.dp(44));
         exactTime.setOnClickListener(v -> ui.timePicker(alarmDraftMinutes, minutes -> {

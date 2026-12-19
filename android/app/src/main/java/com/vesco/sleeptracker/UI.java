@@ -289,6 +289,45 @@ final class UI {
                     for (float cx : new float[] {7f, 12f, 17f})
                         canvas.drawCircle(cx, 12f, 1.4f, p);
                     break;
+                case "Bed":
+                    p.setStyle(Paint.Style.FILL);
+                    canvas.drawRect(3, 5, 5, 19, p);
+                    canvas.drawCircle(8.5f, 10.5f, 2.2f, p);
+                    canvas.drawRoundRect(12, 8, 21, 13, 2, 2, p);
+                    canvas.drawRect(3, 13.5f, 21, 16.5f, p);
+                    canvas.drawRect(19, 16, 21, 19, p);
+                    break;
+                case "Alarm":
+                    canvas.drawCircle(12, 13, 7f, p);
+                    canvas.drawLine(4, 7, 7, 4, p);
+                    canvas.drawLine(17, 4, 20, 7, p);
+                    canvas.drawLine(7.5f, 19, 6, 21, p);
+                    canvas.drawLine(16.5f, 19, 18, 21, p);
+                    canvas.drawLine(12, 9.5f, 12, 13, p);
+                    canvas.drawLine(12, 13, 15, 14.5f, p);
+                    break;
+                case "Sunrise":
+                    canvas.drawArc(new RectF(7, 11, 17, 21), 180, 180, false, p);
+                    canvas.drawLine(3, 16.5f, 21, 16.5f, p);
+                    canvas.drawLine(6.5f, 19.5f, 17.5f, 19.5f, p);
+                    canvas.drawLine(12, 5, 12, 8, p);
+                    canvas.drawLine(6.5f, 7.5f, 8.5f, 9.5f, p);
+                    canvas.drawLine(17.5f, 7.5f, 15.5f, 9.5f, p);
+                    canvas.drawLine(4, 13, 6, 13, p);
+                    canvas.drawLine(18, 13, 20, 13, p);
+                    break;
+                case "Pencil":
+                    p.setStrokeWidth(2f);
+                    Path pen = new Path();
+                    pen.moveTo(16.5f, 3.5f);
+                    pen.lineTo(20.5f, 7.5f);
+                    pen.lineTo(8.5f, 19.5f);
+                    pen.lineTo(4f, 20f);
+                    pen.lineTo(4.5f, 15.5f);
+                    pen.close();
+                    canvas.drawPath(pen, p);
+                    canvas.drawLine(14f, 6f, 18f, 10f, p);
+                    break;
                 default:
                     Path moon = new Path();
                     moon.moveTo(15, 3);
@@ -341,7 +380,7 @@ final class UI {
             canvas.restore();
         }
     }
-    View dial(boolean active, boolean paused, boolean goal, int wake, Integer alarmMinutes, View center,
+    View dial(boolean active, boolean paused, boolean goal, int bed, int wake, Integer alarmMinutes, View center,
               Runnable onTap, java.util.function.IntConsumer onAlarmChanged) {
         boolean listening = active && !paused;
         int[] alarmTarget = {alarmMinutes == null ? -1 : alarmMinutes};
@@ -365,76 +404,127 @@ final class UI {
                 c.drawCircle(0, 0, 152, p);
                 p.clearShadowLayer();
                 p.setColor(0x1ac4ccff);
-                for (float scale : new float[] {.46f, .61f})
+                for (float scale : new float[] {.42f, .56f})
                     c.drawCircle(0, 0, 152 * scale, p);
                 p.setStrokeCap(Paint.Cap.ROUND);
-                for (int minute = 0; minute < 60; minute++) {
-                    boolean major = minute % 5 == 0;
+                for (int tick = 0; tick < 120; tick++) {
+                    boolean major = tick % 5 == 0;
                     float length = major ? 7 : 4;
-                    p.setColor(Color.argb(major ? 230 : 128, 196, 204, 255));
+                    p.setColor(Color.argb(major ? 230 : 115, 196, 204, 255));
                     p.setStrokeWidth(major ? 1.5f : 1f);
                     c.save();
-                    c.rotate(minute * 6f);
+                    c.rotate(tick * 3f);
                     float outer = -152 + 3;
                     c.drawLine(0, outer, 0, outer + length, p);
                     c.restore();
                 }
+                if (goal) {
+                    goalTick(c, bed, 0xff7a6cff);
+                    goalTick(c, wake, 0xffffb347);
+                }
+                boolean is24 = android.text.format.DateFormat.is24HourFormat(a);
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(TEXT);
-                p.setTextAlign(Paint.Align.CENTER);
-                p.setTextSize(304 * .055f);
-                p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-                for (int hour : new int[] {12, 3, 6, 9}) {
-                    double angle = hour * Math.PI / 6;
-                    float x = (float) (Math.sin(angle) * 304 * .443);
-                    float y = (float) (-Math.cos(angle) * 304 * .443);
-                    Paint.FontMetrics metrics = p.getFontMetrics();
-                    c.drawText(Integer.toString(hour), x, y - (metrics.ascent + metrics.descent) / 2, p);
+                p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+                for (int hour : new int[] {0, 6, 12, 18}) {
+                    double angle = hour * Math.PI / 12;
+                    float x = (float) (Math.sin(angle) * 304 * .418);
+                    float y = (float) (-Math.cos(angle) * 304 * .418);
+                    drawHourLabel(c, p, hour, x, y, is24);
                 }
-                if (goal || alarmTarget[0] >= 0) {
+                if (alarmTarget[0] >= 0) {
                     java.util.Calendar now = java.util.Calendar.getInstance();
                     int current = now.get(java.util.Calendar.HOUR_OF_DAY) * 60
                         + now.get(java.util.Calendar.MINUTE);
-                    int target = alarmTarget[0] < 0 ? wake : alarmTarget[0];
+                    int target = alarmTarget[0];
                     int remaining = (target - current + 1440) % 1440;
-                    float inset = 304 * .103f;
+                    float inset = 304 * .148f;
                     float width = 304 * .038f;
                     float radius = 152 - inset - width / 2;
                     RectF arc = new RectF(-radius, -radius, radius, radius);
                     p.setStyle(Paint.Style.STROKE);
                     p.setStrokeWidth(width);
                     p.setStrokeCap(Paint.Cap.BUTT);
-                    p.setColor(Color.argb(remaining >= 720 ? 140 : 43, 196, 204, 255));
+                    p.setColor(Color.argb(43, 196, 204, 255));
                     c.drawCircle(0, 0, radius, p);
                     p.setColor(ACCENT);
-                    c.drawArc(arc, current / 2f - 90, remaining % 720 / 720f * 360, false, p);
-                    p.setColor(Color.WHITE);
-                    p.setStrokeWidth(2);
-                    p.setStrokeCap(Paint.Cap.ROUND);
-                    c.save();
-                    c.rotate(current / 2f);
-                    c.drawLine(0, -152 + inset, 0, -152 + inset + width * .7f, p);
-                    c.restore();
-                    if (goal)
-                        targetMarker(c, wake, MINT, 12, true, inset);
-                    if (alarmTarget[0] >= 0)
-                        targetMarker(c, alarmTarget[0], ACCENT, 9, false, inset);
+                    c.drawArc(arc, current / 4f - 90, remaining / 1440f * 360, false, p);
+                    targetMarker(c, current, 0xff5b6cff, true, inset);
+                    targetMarker(c, target, 0xfff2d29b, false, inset);
                 }
             }
-            private void targetMarker(Canvas c, int minutes, int color, float size, boolean ring, float inset) {
+            private void goalTick(Canvas c, int minutes, int color) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setColor(color);
+                p.setStrokeWidth(2.8f);
                 c.save();
-                c.rotate(minutes / 2f);
+                c.rotate(minutes / 4f);
+                float outer = -152 + 2;
+                c.drawLine(0, outer, 0, outer + 11, p);
+                c.restore();
+            }
+            private void drawHourLabel(Canvas c, Paint p, int hour, float x, float y, boolean is24) {
+                float mainSize = 304 * .055f;
+                if (is24) {
+                    p.setTextAlign(Paint.Align.CENTER);
+                    p.setTextSize(mainSize);
+                    Paint.FontMetrics metrics = p.getFontMetrics();
+                    c.drawText(Integer.toString(hour), x, y - (metrics.ascent + metrics.descent) / 2, p);
+                    return;
+                }
+                String num = hour % 12 == 0 ? "12" : Integer.toString(hour % 12);
+                String period = hour < 12 ? " AM" : " PM";
+                float subSize = 304 * .036f;
+                p.setTextAlign(Paint.Align.LEFT);
+                p.setTextSize(mainSize);
+                float numW = p.measureText(num);
+                Paint.FontMetrics metrics = p.getFontMetrics();
+                float baseline = y - (metrics.ascent + metrics.descent) / 2;
+                p.setTextSize(subSize);
+                float subW = p.measureText(period);
+                float startX = x - (numW + subW) / 2f;
+                p.setTextSize(mainSize);
+                c.drawText(num, startX, baseline, p);
+                p.setTextSize(subSize);
+                c.drawText(period, startX + numW, baseline, p);
+            }
+            private void targetMarker(Canvas c, int minutes, int color, boolean isMoon, float inset) {
+                c.save();
+                c.rotate(minutes / 4f);
+                c.translate(0, -152 + inset);
+                c.rotate(-minutes / 4f);       // keeps the icon upright
+
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(BG);
-                c.drawCircle(0, -152 + inset, size, p);
-                if (ring) {
-                    p.setStyle(Paint.Style.STROKE);
-                    p.setStrokeWidth(2);
-                    p.setColor(color);
-                    c.drawCircle(0, -152 + inset, size - 1, p);
+                p.setColor(color);
+                c.drawCircle(0, 0, 14, p);    // colored badge
+
+                c.scale(.75f, .75f);          // icon drawn on a 24x24 grid
+                c.translate(-12, -12);
+                p.setColor(Color.WHITE);
+
+                if (isMoon) {
+                    Path moon = new Path();
+                    moon.moveTo(8f, 4f);
+                    moon.cubicTo(3f, 8f, 4f, 18f, 13f, 19.5f);
+                    moon.cubicTo(17.5f, 20f, 20.5f, 17f, 20.5f, 14.5f);
+                    moon.cubicTo(13.5f, 16.5f, 10f, 9.5f, 14f, 4.5f);
+                    moon.cubicTo(12f, 4f, 9.5f, 3.8f, 8f, 4f);
+                    moon.close();
+                    c.drawPath(moon, p);
                 } else {
+                    c.drawCircle(12, 13, 7.5f, p);           // clock face
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeCap(Paint.Cap.ROUND);
+                    p.setStrokeWidth(2.2f);
+                    c.drawLine(3.5f, 7, 7, 3.5f, p);         // bells
+                    c.drawLine(17, 3.5f, 20.5f, 7, p);
+                    c.drawLine(7.5f, 19, 6, 21, p);          // feet
+                    c.drawLine(16.5f, 19, 18, 21, p);
                     p.setColor(color);
-                    c.drawCircle(0, -152 + inset, size, p);
+                    p.setStrokeWidth(1.8f);
+                    c.drawLine(12, 9, 12, 13, p);            // hands
+                    c.drawLine(12, 13, 15, 14.5f, p);
                 }
                 c.restore();
             }
@@ -474,8 +564,8 @@ final class UI {
                 }
                 private double[] markerPoint(int value) {
                     float radius = Math.min(getWidth(), getHeight()) / 2f
-                        - Math.min(getWidth(), getHeight()) * .103f;
-                    double angle = Math.toRadians(value / 2.0 - 90);
+                        - Math.min(getWidth(), getHeight()) * .148f;
+                    double angle = Math.toRadians(value / 4.0 - 90);
                     return new double[] {getWidth() / 2.0 + Math.cos(angle) * radius,
                         getHeight() / 2.0 + Math.sin(angle) * radius};
                 }
@@ -483,12 +573,7 @@ final class UI {
                     double angle = Math.atan2(x - getWidth() / 2.0, getHeight() / 2.0 - y);
                     if (angle < 0)
                         angle += Math.PI * 2;
-                    int hour = (int) Math.round(angle * 720 / (Math.PI * 2)) % 720;
-                    int candidate = minute / 720 * 720 + hour;
-                    int alternate = (minute / 720 == 0 ? 720 : 0) + hour;
-                    if (Math.abs(alternate - minute) < Math.abs(candidate - minute))
-                        candidate = alternate;
-                    minute = candidate % 1440;
+                    minute = (int) (Math.round(angle * 288 / (Math.PI * 2)) * 5) % 1440;
                     alarmTarget[0] = minute;
                     rings.invalidate();
                     onAlarmChanged.accept(minute);
