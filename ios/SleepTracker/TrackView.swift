@@ -86,7 +86,7 @@ struct TrackView: View {
     private var divider: some View {
         Rectangle()
             .fill(accent.opacity(0.18))
-            .frame(width: 1, height: 98)
+            .frame(width: 1, height: 92)
     }
 
     private func summaryColumn(icon: String, dot: Color?, label: String, value: String) -> some View {
@@ -109,49 +109,75 @@ struct TrackView: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.75)
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity, minHeight: 130)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 118)
     }
 
     @ViewBuilder
     private func alarmSummaryColumn(value: String) -> some View {
-        let content = VStack(spacing: 12) {
-            Image(systemName: "alarm")
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(accent)
-            Text("Alarm")
-                .font(.caption)
-                .foregroundStyle(muted)
-            HStack(spacing: 4) {
-                Text(value)
-                    .font(.body.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(alarm == nil ? accent : .white)
-                if #available(iOS 26, *) {
-                    Image(systemName: "pencil")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(accent.opacity(0.8))
+        TimelineView(.everyMinute) { tick in
+            let countdown = alarm.map { alarmCountdown(targetMinutes: clockMinutes($0), nowMinutes: clockMinutes(tick.date)) }
+            let content = VStack(spacing: 9) {
+                Image(systemName: "alarm")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(accent)
+                Text("Alarm")
+                    .font(.caption)
+                    .foregroundStyle(muted)
+                HStack(spacing: 4) {
+                    Text(value)
+                        .font(alarm == nil ? .body.weight(.semibold) : .title3.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(alarm == nil ? accent : .white)
+                    if #available(iOS 26, *) {
+                        Image(systemName: "pencil")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(accent.opacity(0.85))
+                    }
+                }
+                if let countdown {
+                    Text(countdown)
+                        .font(.caption2.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(accent.opacity(0.12), in: Capsule())
                 }
             }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .padding(.vertical, 18)
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, minHeight: 130)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.vertical, 16)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 146)
 
-        if #available(iOS 26, *) {
-            Button { draft = alarm ?? defaultAlarmTime } label: {
+            if #available(iOS 26, *) {
+                Button { draft = alarm ?? defaultAlarmTime } label: {
+                    content
+                        .background(
+                            LinearGradient(colors: [Color(red: 0.11, green: 0.133, blue: 0.22), surface],
+                                           startPoint: .top, endPoint: .bottom),
+                            in: RoundedRectangle(cornerRadius: 20)
+                        )
+                        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(accent.opacity(0.30), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 4)
+                .accessibilityLabel(alarm == nil ? "Set wake-up alarm" : "Edit wake-up alarm, \(value), \(countdown ?? "")")
+            } else {
                 content
-                    .background(surface, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(accent.opacity(0.25), lineWidth: 1))
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 4)
-            .accessibilityLabel(alarm == nil ? "Set wake-up alarm" : "Edit wake-up alarm, \(value)")
-        } else {
-            content
         }
+    }
+
+    private func alarmCountdown(targetMinutes: Int, nowMinutes: Int) -> String {
+        var diff = (targetMinutes - nowMinutes + 1440) % 1440
+        if diff == 0 { diff = 1440 }
+        let hours = diff / 60
+        let mins = diff % 60
+        if hours == 0 { return "in \(mins)m" }
+        if mins == 0 { return "in \(hours)h" }
+        return "in \(hours)h \(mins)m"
     }
 
     private func dial(diameter: CGFloat) -> some View {
@@ -164,15 +190,21 @@ struct TrackView: View {
                       wakeGoalColor: wakeGoalColor)
 
             if let draft {
-                VStack(spacing: 6) {
-                    Text(draft.formatted(date: .omitted, time: .shortened))
-                        .font(.system(size: diameter * 0.13, weight: .medium))
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.65)
-                    Text("Wake-up alarm").font(.subheadline).foregroundStyle(muted)
+                TimelineView(.everyMinute) { tick in
+                    VStack(spacing: 4) {
+                        Text(draft.formatted(date: .omitted, time: .shortened))
+                            .font(.system(size: diameter * 0.13, weight: .medium))
+                            .monospacedDigit()
+                            .minimumScaleFactor(0.65)
+                        Text(alarmCountdown(targetMinutes: clockMinutes(draft), nowMinutes: clockMinutes(tick.date)))
+                            .font(.footnote.weight(.medium))
+                            .monospacedDigit()
+                            .foregroundStyle(accent)
+                        Text("Wake-up alarm").font(.caption).foregroundStyle(muted)
+                    }
+                    .lineLimit(1)
+                    .frame(width: diameter * 0.55)
                 }
-                .lineLimit(1)
-                .frame(width: diameter * 0.55)
             } else {
                 recordingButton(diameter: diameter)
             }

@@ -39,6 +39,8 @@ public final class MainActivity extends Activity {
     Preferences preferences;
     MediaPlayer player;
     View clockFace;
+    TextView alarmCountdownView;
+    int alarmCountdownTarget = -1;
     int clockMinute = -1;
     File playing;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -61,6 +63,8 @@ public final class MainActivity extends Activity {
                 if (minute != clockMinute) {
                     clockMinute = minute;
                     clockFace.invalidate();
+                    if (alarmCountdownView != null && alarmCountdownTarget >= 0)
+                        alarmCountdownView.setText(alarmCountdown(alarmCountdownTarget));
                 }
             }
             handler.postDelayed(this, 300);
@@ -266,6 +270,8 @@ public final class MainActivity extends Activity {
         timer = null;
         progress = null;
         clockFace = null;
+        alarmCountdownView = null;
+        alarmCountdownTarget = -1;
         detail.wave = null;
         detail.fullWave = null;
         detail.fullRecording = null;
@@ -432,18 +438,29 @@ public final class MainActivity extends Activity {
         Integer clockAlarmMinute = alarmDraftMinutes != null ? alarmDraftMinutes : savedAlarmMinute;
         final UI.MoonMark moon;
         final TextView alarmTime;
+        final TextView draftCountdown;
         if (alarmDraftMinutes != null) {
             alarmTime = ui.text(UI.clock(alarmDraftMinutes), 40, UI.TEXT, false);
             alarmTime.setGravity(Gravity.CENTER);
             center.addView(alarmTime, new LinearLayout.LayoutParams(-1, -2));
-            TextView subtitle = ui.text("Wake-up alarm", 16, UI.MUTED, false);
+            draftCountdown = ui.text(alarmCountdown(alarmDraftMinutes), 14, UI.ACCENT, true);
+            draftCountdown.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(-1, -2);
+            cdLp.topMargin = ui.dp(2);
+            center.addView(draftCountdown, cdLp);
+            TextView subtitle = ui.text("Wake-up alarm", 14, UI.MUTED, false);
             subtitle.setGravity(Gravity.CENTER);
-            center.addView(subtitle);
+            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+            subLp.topMargin = ui.dp(2);
+            center.addView(subtitle, subLp);
+            alarmCountdownView = draftCountdown;
+            alarmCountdownTarget = alarmDraftMinutes;
             moon = null;
         } else {
             moon = new UI.MoonMark(this, UI.ACCENT);
             center.addView(moon, new LinearLayout.LayoutParams(ui.dp(74), ui.dp(74)));
             alarmTime = null;
+            draftCountdown = null;
         }
         Runnable tap = alarmDraftMinutes != null ? () -> {}
             : active
@@ -484,6 +501,10 @@ public final class MainActivity extends Activity {
                 alarmDraftMinutes = m;
                 alarmError = null;
                 alarmTime.setText(UI.clock(m));
+                if (draftCountdown != null) {
+                    draftCountdown.setText(alarmCountdown(m));
+                    alarmCountdownTarget = m;
+                }
             });
         clockFace = dial;
         LinearLayout.LayoutParams dialParams = new LinearLayout.LayoutParams(-1, ui.dp(344));
@@ -553,19 +574,29 @@ public final class MainActivity extends Activity {
         summaryDivider(row);
         summaryColumn(row, "Sunrise", goal ? 0xffffb347 : 0, "Wake-up goal", goal ? UI.clock(wake) : "Off");
     }
+    private static String alarmCountdown(int targetMinutes) {
+        Calendar now = Calendar.getInstance();
+        int current = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        int diff = (targetMinutes - current + 1440) % 1440;
+        if (diff == 0) diff = 1440;
+        int hours = diff / 60, mins = diff % 60;
+        if (hours == 0) return "in " + mins + "m";
+        if (mins == 0) return "in " + hours + "h";
+        return "in " + hours + "h " + mins + "m";
+    }
     private void summaryDivider(LinearLayout row) {
         View line = new View(this);
         line.setBackgroundColor(0x2ec4ccff);
-        row.addView(line, new LinearLayout.LayoutParams(ui.dp(1), ui.dp(98)));
+        row.addView(line, new LinearLayout.LayoutParams(ui.dp(1), ui.dp(92)));
     }
     private void summaryColumn(LinearLayout row, String glyph, int dotColor, String label, String value) {
         LinearLayout col = ui.column();
         col.setGravity(Gravity.CENTER);
-        col.setMinimumHeight(ui.dp(130));
-        ui.pad(col, 4, 18);
+        col.setMinimumHeight(ui.dp(118));
+        ui.pad(col, 4, 14);
         ui.weighted(row, col);
         UI.Glyph icon = new UI.Glyph(this, glyph, UI.ACCENT);
-        col.addView(icon, new LinearLayout.LayoutParams(ui.dp(21), ui.dp(21)));
+        col.addView(icon, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
         FrameLayout labelBox = new FrameLayout(this);
         LinearLayout.LayoutParams labelBoxParams = new LinearLayout.LayoutParams(-2, -2);
         labelBoxParams.topMargin = ui.dp(12);
@@ -591,35 +622,48 @@ public final class MainActivity extends Activity {
                                     long savedAlarm, int defaultWake) {
         LinearLayout col = ui.column();
         col.setGravity(Gravity.CENTER);
-        col.setMinimumHeight(ui.dp(130));
-        ui.pad(col, 8, 18);
-        android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
-        cardBg.setColor(UI.SOFT);
-        cardBg.setCornerRadius(ui.dp(16));
-        cardBg.setStroke(ui.dp(1), 0x40c4ccff);
+        col.setMinimumHeight(ui.dp(146));
+        ui.pad(col, 8, 16);
+        android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {0xff1c2238, UI.SOFT});
+        cardBg.setCornerRadius(ui.dp(20));
+        cardBg.setStroke(ui.dp(1), 0x4dc4ccff);
         col.setBackground(cardBg);
-        LinearLayout.LayoutParams colParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        LinearLayout.LayoutParams colParams = new LinearLayout.LayoutParams(0, -2, 1.18f);
         colParams.leftMargin = ui.dp(6);
         colParams.rightMargin = ui.dp(6);
         row.addView(col, colParams);
         UI.Glyph icon = new UI.Glyph(this, "Alarm", UI.ACCENT);
-        col.addView(icon, new LinearLayout.LayoutParams(ui.dp(21), ui.dp(21)));
+        col.addView(icon, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
         TextView labelView = ui.text("Alarm", 12, UI.MUTED, false);
         labelView.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-2, -2);
-        labelParams.topMargin = ui.dp(12);
+        labelParams.topMargin = ui.dp(9);
         col.addView(labelView, labelParams);
         LinearLayout valueRow = ui.row();
         valueRow.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams valueRowParams = new LinearLayout.LayoutParams(-2, -2);
-        valueRowParams.topMargin = ui.dp(12);
+        valueRowParams.topMargin = ui.dp(8);
         col.addView(valueRow, valueRowParams);
-        TextView valueView = ui.text(value, 16, exists ? UI.TEXT : UI.ACCENT, true);
+        TextView valueView = ui.text(value, exists ? 18 : 16, exists ? UI.TEXT : UI.ACCENT, true);
         valueRow.addView(valueView);
         UI.Glyph pencil = new UI.Glyph(this, "Pencil", UI.ACCENT);
         LinearLayout.LayoutParams penParams = new LinearLayout.LayoutParams(ui.dp(12), ui.dp(12));
         penParams.leftMargin = ui.dp(5);
         valueRow.addView(pencil, penParams);
+        if (exists) {
+            int targetMin = alarmMinute(savedAlarm);
+            TextView cd = ui.text(alarmCountdown(targetMin), 11, UI.ACCENT, true);
+            cd.setGravity(Gravity.CENTER);
+            cd.setBackground(ui.bg(0x1fc4ccff, 12));
+            ui.pad(cd, 8, 3);
+            LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(-2, -2);
+            cdLp.topMargin = ui.dp(8);
+            col.addView(cd, cdLp);
+            alarmCountdownView = cd;
+            alarmCountdownTarget = targetMin;
+        }
         col.setContentDescription(exists ? "Edit wake-up alarm, " + value : "Set wake-up alarm");
         col.setFocusable(true);
         col.setClickable(true);
