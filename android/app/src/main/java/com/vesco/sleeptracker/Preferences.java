@@ -23,6 +23,43 @@ final class Preferences {
         ui = a.ui;
         p = a.prefs;
     }
+    private static String soundsSummary(int mask) {
+        Night.Sound[] sounds = Night.Sound.values();
+        List<String> enabled = new ArrayList<>();
+        for (Night.Sound s : sounds)
+            if ((mask & s.bit) != 0)
+                enabled.add(s.title);
+        if (enabled.isEmpty())
+            return "Off";
+        if (enabled.size() == sounds.length)
+            return "All";
+        return String.join(", ", enabled);
+    }
+    private void chooseSounds(SharedPreferences p) {
+        Night.Sound[] sounds = Night.Sound.values();
+        String[] names = new String[sounds.length];
+        boolean[] checked = new boolean[sounds.length];
+        int mask = p.getInt("sounds", 7);
+        for (int i = 0; i < sounds.length; i++) {
+            names[i] = sounds[i].title;
+            checked[i] = (mask & sounds[i].bit) != 0;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(a)
+            .setTitle("Sounds to detect")
+            .setMultiChoiceItems(names, checked, (d, which, isChecked) -> checked[which] = isChecked)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Done", (d, w) -> {
+                int next = 0;
+                for (int i = 0; i < sounds.length; i++)
+                    if (checked[i])
+                        next |= sounds[i].bit;
+                p.edit().putInt("sounds", next).apply();
+                a.render(true);
+            })
+            .create();
+        dialog.show();
+        ui.styleDialog(dialog);
+    }
     private Night.Quality recordingQuality() {
         try {
             return Night.Quality.preference(p);
@@ -90,19 +127,10 @@ final class Preferences {
                 ui.weighted(week, b);
             }
         }
-        c = section(body, "Sounds to detect");
-        Night.Sound[] sounds = Night.Sound.values();
-        for (int i = 0; i < sounds.length; i++) {
-            Night.Sound s = sounds[i];
-            int mask = p.getInt("sounds", 7);
-            ui.toggle(c, s.title, (mask & s.bit) != 0, on -> {
-                int current = p.getInt("sounds", 7);
-                p.edit().putInt("sounds", on ? current | s.bit : current & ~s.bit).apply();
-            });
-            if (i < sounds.length - 1)
-                divider(c);
-        }
         c = section(body, "Recording");
+        int soundsMask = p.getInt("sounds", 7);
+        ui.rowAction(c, "Sounds to detect", soundsSummary(soundsMask), () -> chooseSounds(p));
+        divider(c);
         ui.toggle(c, "Resume after interruptions", p.getBoolean("resume", true),
             on -> p.edit().putBoolean("resume", on).apply());
         divider(c);
@@ -114,9 +142,6 @@ final class Preferences {
                 p.edit().putString("recordingQuality", qualities[i].name()).remove("high").apply();
                 a.render(true);
             }));
-        ui.line(c, (selectedQuality.compressed() ? "AAC" : "Uncompressed PCM") + " · about "
-                + selectedQuality.megabytesPerHour() + " MB per hour.",
-            13, UI.MUTED, false, 4);
         divider(c);
         boolean full = p.getBoolean("full", false);
         ui.toggle(c, "Keep full recording", full, on -> {
@@ -194,40 +219,27 @@ final class Preferences {
         ui.rowAction(c, "How Sleep tracker works", "",
             () -> ui.info("How Sleep tracker works",
                 "RECORDING\n"
-                    + "Sleep duration adds up the time Android recorded. For example, an eight-hour "
-                    + "session with a ten-minute microphone gap shows about 7 h 50 min. Time spent awake "
-                    + "while recording continues still counts; this is not a sleep-stage measurement.\n\n"
+                    + "Sleep duration counts the total time your phone was actively recording, excluding any "
+                    + "microphone gaps.\n\n"
                     + "INTERRUPTIONS\n"
-                    + "A call, another app, or Android can interrupt microphone access. With Resume after "
-                    + "interruptions on, Sleep tracker tries to continue when the microphone is available. "
-                    + "Review interruption times and gaps in History.\n\n"
+                    + "Calls or other apps can pause the microphone. With Resume after interruptions on, "
+                    + "recording continues automatically once the mic is free.\n\n"
                     + "SOUND DETECTION\n"
-                    + "Audio is processed on your phone in segments of about eight seconds. After a "
-                    + "session, the on-device YAMNet model scores shorter windows within each segment. "
-                    + "Analysis runs while the app is open; if it stops, continue from the session in "
-                    + "History. Android and iOS use different audio pipelines and classifiers, so they may "
-                    + "not label the same sound identically.\n\n"
-                    + "SAVED SOUNDS AND EPISODES\n"
-                    + "A window is kept when an enabled sound is the model's highest-scoring label and "
-                    + "its confidence reaches 55%. One clip can contain more than one sound. Sleep talking "
-                    + "means speech was detected; it could come from someone else, a television, or another "
-                    + "source. Detections of the same sound are grouped across pauses of up to 12 seconds "
-                    + "for snoring, 4 seconds for speech, or 3 seconds for coughing. In History, play an "
-                    + "episode, show it on the recording timeline, edit its labels, or dismiss it.\n\n"
+                    + "Audio is analyzed privately on your phone after you end a session. Keep the app open "
+                    + "while it finishes, or resume anytime from History.\n\n"
+                    + "EPISODES\n"
+                    + "Only sounds you enabled are saved. Nearby detections of the same sound are grouped into "
+                    + "one episode you can play, relabel, or dismiss. Sleep talking detects speech, which may "
+                    + "include someone else or a TV.\n\n"
                     + "RECORDING LEVELS\n"
-                    + "Levels use dBFS. Values closer to zero are louder. Quiet is the 10th percentile; "
-                    + "Typical is the median. Average uses signal power across recorded segments, and Peak "
-                    + "is the loudest sample. Phone placement and microphone sensitivity affect the values, "
-                    + "so compare nights with your phone in the same spot.\n\n"
-                    + "TRENDS AND CHECK-INS\n"
-                    + "Episodes per hour divides the episode count by recorded hours. Compare tags groups "
-                    + "nights with a check-in by the tags you selected. Rested rating averages only nights "
-                    + "you rated.\n\n"
-                    + "SAVED AUDIO\n"
-                    + "After analysis, Sleep tracker keeps audio for detected sounds. Compact, Standard, "
-                    + "and High use AAC at 32, 64, and 128 kbps; Raw options keep PCM. Keep full recording "
-                    + "must be enabled before a session. Retention and Clear recordings remove audio, while "
-                    + "session details and Trends remain."));
+                    + "Shows how quiet or loud your room was overnight (closer to 0 dBFS is louder). Place "
+                    + "your phone in the same spot each night for consistent comparisons.\n\n"
+                    + "TRENDS & CHECK-INS\n"
+                    + "Compare tags shows how your sleep differs on nights with vs. without a tag. Rested "
+                    + "rating averages only the nights you rated.\n\n"
+                    + "PRIVACY & STORAGE\n"
+                    + "Audio never leaves your phone. Turn on Keep full recording before a session to save "
+                    + "the whole night. Clearing old audio frees space while keeping your History and Trends."));
         divider(c);
         ui.rowAction(c, "About", "",
             () -> {

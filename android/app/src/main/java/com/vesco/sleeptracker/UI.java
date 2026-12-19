@@ -352,6 +352,21 @@ final class UI {
                     canvas.drawLine(8.5f, 3.5f, 8.5f, 7f, p);
                     canvas.drawLine(15.5f, 3.5f, 15.5f, 7f, p);
                     break;
+                case "Filter":
+                    canvas.drawCircle(12f, 12f, 9f, p);
+                    canvas.drawLine(7.5f, 9f, 16.5f, 9f, p);
+                    canvas.drawLine(9f, 12f, 15f, 12f, p);
+                    canvas.drawLine(10.5f, 15f, 13.5f, 15f, p);
+                    break;
+                case "FilterFilled":
+                    p.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(12f, 12f, 9f, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setColor(BG);
+                    canvas.drawLine(7.5f, 9f, 16.5f, 9f, p);
+                    canvas.drawLine(9f, 12f, 15f, 12f, p);
+                    canvas.drawLine(10.5f, 15f, 13.5f, 15f, p);
+                    break;
                 default:
                     Path moon = new Path();
                     moon.moveTo(15, 3);

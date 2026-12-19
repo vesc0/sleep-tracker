@@ -61,16 +61,62 @@ private struct ReminderSchedule: Equatable {
     }
 }
 
-private struct SoundPreference: View {
-    let sound: NightSound
-    @AppStorage private var enabled: Bool
+private struct SoundMenuRow: View {
+    @AppStorage("detect.snoring") private var snoring = true
+    @AppStorage("detect.speech") private var speech = true
+    @AppStorage("detect.cough") private var cough = true
 
-    init(_ sound: NightSound) {
-        self.sound = sound
-        _enabled = AppStorage(wrappedValue: true, "detect." + sound.rawValue)
+    private func isEnabled(_ sound: NightSound) -> Bool {
+        switch sound {
+        case .snoring: snoring
+        case .speech: speech
+        case .cough: cough
+        }
     }
 
-    var body: some View { Toggle(sound.title, isOn: $enabled) }
+    private func toggle(_ sound: NightSound) {
+        switch sound {
+        case .snoring: snoring.toggle()
+        case .speech: speech.toggle()
+        case .cough: cough.toggle()
+        }
+    }
+
+    private var summary: String {
+        let active = NightSound.allCases.filter(isEnabled)
+        if active.isEmpty { return "Off" }
+        if active.count == NightSound.allCases.count { return "All" }
+        return active.map(\.title).joined(separator: ", ")
+    }
+
+    var body: some View {
+        HStack {
+            Text("Sounds to detect")
+            Spacer(minLength: 8)
+            Menu {
+                ForEach(NightSound.allCases, id: \.self) { sound in
+                    Button {
+                        toggle(sound)
+                    } label: {
+                        if isEnabled(sound) {
+                            Label(sound.title, systemImage: "checkmark")
+                        } else {
+                            Text(sound.title)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(summary)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2)
+                }
+                .foregroundStyle(muted)
+            }
+            .menuActionDismissBehavior(.disabled)
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -101,10 +147,8 @@ struct SettingsView: View {
             Form {
                 sleepScheduleSection
                 reminderSection
-                Section("Sounds to detect") {
-                    ForEach(NightSound.allCases, id: \.self) { SoundPreference($0) }
-                }.listRowBackground(surface)
                 Section {
+                    SoundMenuRow()
                     Toggle("Resume after interruptions", isOn: $resume)
                     Picker("Audio quality", selection: $quality) {
                         ForEach(RecordingQuality.allCases, id: \.self) { option in
@@ -342,20 +386,19 @@ struct SettingsView: View {
     private var howItWorks: some View {
         List {
             Section("Recording") {
-                explanation("Sleep duration", "Sleep duration adds up the time your iPhone recorded. For example, an eight-hour session with a ten-minute recording gap shows 7 h 50 min. Time spent awake while the microphone is recording still counts.")
-                explanation("Interruptions", "A call or another app using the microphone can pause recording. With Resume after interruptions on, Sleep tracker tries to continue when the microphone is available again. You can review gaps in History.")
+                explanation("Sleep duration", "Counts the total time your iPhone was actively recording, excluding any microphone gaps.")
+                explanation("Interruptions", "Calls or other apps can pause the microphone. With Resume after interruptions on, recording continues automatically once the mic is free.")
             }
             Section("Sound detection") {
-                explanation("How sounds are classified", "Your iPhone records in segments of about eight seconds. After the session, Apple’s sound classifier checks shorter windows within each segment and scores possible labels for each window. Analysis runs on your iPhone while the app is open. If you leave, you can finish analyzing the night from History.")
-                explanation("Which sounds get saved?", "A window counts when its highest-scoring label is a sound you enabled and its confidence score reaches 55%. One clip can contain several sounds. Sleep talking means the model heard speech, which could also come from someone else or a TV.")
-                explanation("From clips to episodes", "A snore can span two clips. To count it once, Sleep tracker groups detections of the same sound across short pauses. The gap can be up to 12 seconds for snoring, 4 seconds for speech, or 3 seconds for coughing. In History, you can play an episode as one recording, edit its labels, or dismiss it.")
+                explanation("On-device analysis", "Audio is analyzed privately on your iPhone after you end a session. Keep the app open while it finishes, or resume anytime from History.")
+                explanation("Episodes", "Only sounds you enabled are saved. Nearby detections of the same sound are grouped into one episode you can play, relabel, or dismiss. Sleep talking detects speech, which may include someone else or a TV.")
             }
             Section("Reading your results") {
-                explanation("Recording levels", "Levels use dBFS, a scale for the microphone signal. Values closer to zero are louder. Quiet shows the 10th percentile and Typical shows the median. Average uses signal power across the recording. Peak is the loudest sample. For easier comparisons, place your phone in the same spot each night.")
-                explanation("Comparing nights", "Episodes per hour divides the episode count by recorded hours, so you can compare sessions of different lengths. In Trends, Compare tags groups nights with a check-in by whether you selected a tag. Sleep rating averages only the nights you rated.")
+                explanation("Recording levels", "Shows how quiet or loud your room was overnight (closer to 0 dBFS is louder). Place your iPhone in the same spot each night for consistent comparisons.")
+                explanation("Trends & check-ins", "Compare tags shows how your sleep differs on nights with vs. without a tag. Rested rating averages only the nights you rated.")
             }
-            Section("Saved audio") {
-                explanation("What stays on your iPhone?", "After analysis, Sleep tracker keeps clips with a detected sound you enabled. Turn on Keep full recording before a session to save the whole recording as well. Clearing old audio removes playback files. Your session details, ratings, and Trends stay available.")
+            Section("Privacy & storage") {
+                explanation("Everything stays on your iPhone", "Audio never leaves your device. Turn on Keep full recording before a session to save the whole night. Clearing old audio frees space while keeping your History and Trends.")
             }
         }
         .navigationTitle("How it works")

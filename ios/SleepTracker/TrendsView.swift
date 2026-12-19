@@ -73,8 +73,16 @@ struct TrendsView: View {
     @Environment(\.timeZone) private var timeZone
     @State private var days = 7
     @State private var sound: NightSound?
-    private enum SelectedChart { case duration, sounds }
+    private enum SelectedChart { case duration, sounds, rested, timing }
     @State private var selection: (chart: SelectedChart, day: Int)?
+
+    private func toggleSelection(_ chart: SelectedChart, day: Int) {
+        if selection?.chart == chart && selection?.day == day {
+            selection = nil
+        } else {
+            selection = (chart, day)
+        }
+    }
     @State private var comparisonTag = NightTag.lateCaffeine
     private var sleepSchedule = SleepSchedule()
 
@@ -146,7 +154,7 @@ struct TrendsView: View {
     private func durationCard(_ nights: [TrendNight], tracked: [TrendNight]) -> some View {
         let average = tracked.reduce(0) { $0 + $1.duration } / Double(tracked.count)
 
-        return trendCard("Sleep duration", help: "Duration uses the recorded session length. The dashed line shows the average across tracked nights. Under 6 hours is red, 6 to under 7 is yellow, and 7 or more is green.") {
+        return trendCard("Sleep duration", help: "Total recorded time per night (excluding mic gaps). Dashed line = average.\n\nGreen: 7h+ · Yellow: 6–7h · Red: under 6h") {
             averageRow("Avg. · \(tracked.count)/\(days) nights") {
                 SleepDurationValue(seconds: average).font(.title)
             }
@@ -175,7 +183,7 @@ struct TrendsView: View {
                     }
                 }
             }
-            .modifier(NightChartAxis(nights: nights) { selection = (.duration, $0) })
+            .modifier(NightChartAxis(nights: nights) { toggleSelection(.duration, day: $0) })
             if let selection, selection.chart == .duration, nights.indices.contains(selection.day) {
                 sessionLinks(for: nights[selection.day])
             }
@@ -187,7 +195,7 @@ struct TrendsView: View {
         let analyzed = counts.compactMap { $0 }
         let maximum = max(1, analyzed.max() ?? 0)
 
-        return trendCard("Nighttime sounds", help: "Bars count detected episodes for the selected sound. The dashed line shows the average per analyzed night, including nights with zero episodes. Dismissed detections are excluded. Zero is green. Values above zero through five are yellow. Values above five are red.", headerAction: {
+        return trendCard("Nighttime sounds", help: "Detected episodes per analyzed night (dismissed episodes excluded). Dashed line = average.\n\nGreen: 0 · Yellow: 1–5 · Red: 6+", headerAction: {
             Menu {
                 Picker("Sound type", selection: $sound) {
                     Text("All sounds").tag(nil as NightSound?)
@@ -236,7 +244,7 @@ struct TrendsView: View {
                 }
                 .chartYScale(domain: 0...Double(maximum) * 1.1)
                 .chartYAxis { AxisMarks(values: .stride(by: max(1, ceil(Double(maximum) / 4)))) }
-                .modifier(NightChartAxis(nights: nights) { selection = (.sounds, $0) })
+                .modifier(NightChartAxis(nights: nights) { toggleSelection(.sounds, day: $0) })
                 if let selection, selection.chart == .sounds, nights.indices.contains(selection.day) {
                     sessionLinks(for: nights[selection.day])
                 }
@@ -249,13 +257,13 @@ struct TrendsView: View {
 
     private func restedCard(_ nights: [TrendNight]) -> some View {
         let ratings = nights.compactMap(\.restedRating)
-        return trendCard("Rested rating", help: "Ratings come from your session’s Sleep rating. Only rated nights count toward the average. Ratings of 1–2 are red, 3 is yellow, and 4–5 are green. Averages are rounded for color.") {
+        return trendCard("Rested rating", help: "Your morning check-in ratings (1–5). Only rated nights count toward the average.\n\nGreen: 4–5 · Yellow: 3 · Red: 1–2") {
             if ratings.isEmpty {
                 Text("Add a sleep rating to chart how rested you feel.")
                     .font(.subheadline).foregroundStyle(muted)
             } else {
                 let average = ratings.reduce(0, +) / Double(ratings.count)
-                averageRow("Avg. · \(ratings.count) rated nights") {
+                averageRow("Avg. · \(ratings.count) rated \(ratings.count == 1 ? "night" : "nights")") {
                     RestedScore(value: average, showDecimal: true, valueFont: .title, showScale: false)
                 }
                 Chart {
@@ -269,14 +277,18 @@ struct TrendsView: View {
                     ForEach(nights.indices, id: \.self) { index in
                         if let rating = nights[index].restedRating {
                             PointMark(x: .value("Night", Double(index)), y: .value("Rested rating", rating))
-                                .foregroundStyle(RestedScore.color(for: rating))
+                                .foregroundStyle(RestedScore.color(for: rating)
+                                    .opacity(selection?.chart != .rested || selection?.day == index ? 1 : 0.45))
                                 .accessibilityLabel(nights[index].date.formatted(date: .abbreviated, time: .omitted))
                         }
                     }
                 }
                 .chartYScale(domain: 0.5...5.5)
                 .chartYAxis { AxisMarks(values: [1, 2, 3, 4, 5]) }
-                .modifier(NightChartAxis(nights: nights))
+                .modifier(NightChartAxis(nights: nights) { toggleSelection(.rested, day: $0) })
+                if let selection, selection.chart == .rested, nights.indices.contains(selection.day) {
+                    sessionLinks(for: nights[selection.day])
+                }
             }
         }
     }
@@ -331,7 +343,7 @@ struct TrendsView: View {
             return TimingAxisLabel(minute: minute, time: time, color: color, isGuide: isGuide)
         }
 
-        return trendCard("Bedtime consistency", help: "Circles show when recording started and diamonds show when it ended. Dashed lines show the averages. Each night contributes its first recording start and last recording end. Solid lines show your goals when enabled in Settings under Sleep Schedule. Later times appear higher as the night progresses through midnight.") {
+        return trendCard("Bedtime consistency", help: "Circles mark when recording started and diamonds mark when it ended. Dashed lines = averages; solid lines = your goals (when enabled in Settings).") {
             if sessions.isEmpty {
                 Text("Record a session to see start and end times.")
                     .font(.subheadline).foregroundStyle(muted)
@@ -372,22 +384,26 @@ struct TrendsView: View {
                             .foregroundStyle(Color.mint)
                     }
                     ForEach(nights.indices, id: \.self) { index in
+                        let opacity = selection?.chart != .timing || selection?.day == index ? 1.0 : 0.45
                         ForEach(nights[index].sessions) { session in
                             PointMark(x: .value("Night", Double(index)),
                                       y: .value("Bedtime", timingHour(session.startedAt, relativeTo: session.startedAt)))
-                                .foregroundStyle(accent)
+                                .foregroundStyle(accent.opacity(opacity))
                                 .accessibilityValue(session.startedAt.formatted(date: .omitted, time: .shortened))
                             PointMark(x: .value("Night", Double(index)),
                                       y: .value("Wake-up", timingHour(session.endedAt, relativeTo: session.startedAt)))
                                 .symbol(.diamond)
-                                .foregroundStyle(Color.mint)
+                                .foregroundStyle(Color.mint.opacity(opacity))
                                 .accessibilityValue(session.endedAt.formatted(date: .omitted, time: .shortened))
                         }
                     }
                 }
                 .chartYScale(domain: lower...upper)
                 .modifier(TimingAxis(labels: timeLabels))
-                .modifier(NightChartAxis(nights: nights))
+                .modifier(NightChartAxis(nights: nights) { toggleSelection(.timing, day: $0) })
+                if let selection, selection.chart == .timing, nights.indices.contains(selection.day) {
+                    sessionLinks(for: nights[selection.day])
+                }
             }
         }
     }
@@ -416,11 +432,12 @@ struct TrendsView: View {
         let tagged = checkedIn.filter { $0.tags.contains(comparisonTag) }
         let other = checkedIn.filter { !$0.tags.contains(comparisonTag) }
 
-        return trendCard("Compare tags", help: "Only nights with a check-in are included. Each row shows a nightly average. Episodes per hour uses analyzed nights, and sleep rating uses rated nights. Percentages show how much higher or lower the with-tag average is compared with the without-tag average. A percentage needs data in both groups and a nonzero without-tag average. Hourly rates are green at zero, yellow through 0.625, and red above that.") {
+        return trendCard("Compare tags", help: "Compares average duration, sound episodes, and sleep rating on checked-in nights with vs. without the selected tag. Percentages show the difference.") {
             Picker("Tag", selection: $comparisonTag) {
                 ForEach(NightTag.allCases) { tag in Text(tag.rawValue).tag(tag) }
             }
             .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .center)
 
             Grid(alignment: .center, horizontalSpacing: 10, verticalSpacing: 10) {
                 GridRow(alignment: .bottom) {
@@ -434,10 +451,12 @@ struct TrendsView: View {
                     SleepDurationValue(seconds: $0)
                 }
                 Divider()
-                comparisonRow("Episodes/hr", tagged: tagged.compactMap(\.soundRate),
-                              other: other.compactMap(\.soundRate), countLabel: "analyzed") { rate in
-                    Text(rate, format: .number.precision(.fractionLength(2)))
-                        .bold().monospacedDigit().foregroundStyle(soundRateColor(rate))
+                comparisonRow("Episodes",
+                              tagged: tagged.compactMap { $0.episodeCount(for: nil).map(Double.init) },
+                              other: other.compactMap { $0.episodeCount(for: nil).map(Double.init) },
+                              countLabel: "analyzed") { count in
+                    Text(count, format: .number.precision(.fractionLength(0...1)))
+                        .bold().monospacedDigit().foregroundStyle(SoundCountValue.color(for: count))
                 }
                 Divider()
                 comparisonRow("Sleep rating", tagged: tagged.compactMap(\.restedRating),

@@ -115,9 +115,8 @@ final class Trends {
             return;
         }
         LinearLayout c = section(body, "Sleep duration",
-            "Duration uses recorded time with microphone gaps removed. The dashed line shows the average "
-                + "across tracked nights. Under 6 hours is red, 6 to under 7 is yellow, and 7 or more is "
-                  + "green.");
+            "Total recorded time per night (excluding mic gaps). Dashed line = average.\n\n"
+                + "Green: 7h+ · Yellow: 6–7h · Red: under 6h");
         long avg = total / tracked;
         averageRow(c, "Avg. · " + tracked + "/" + days + " nights", Night.durationText(avg),
             UI.durationColor(avg), 26, 10);
@@ -125,9 +124,8 @@ final class Trends {
         links(c, all, "duration");
         String[] sounds = {"All sounds", "Snoring", "Sleep talking", "Coughing"};
         c = section(body, "Nighttime sounds",
-            "Counts use analyzed nights where the selected sound was enabled or labeled. Dismissed clips are "
-                + "excluded. Green means zero episodes, yellow means one to five, and red means six or "
-                  + "more.",
+            "Detected episodes per analyzed night (dismissed episodes excluded). Dashed line = average.\n\n"
+                + "Green: 0 · Yellow: 1–5 · Red: 6+",
             () -> ui.chooser("Sound type", sounds, filter + 1, i -> {
             filter = i - 1;
             a.render(true);
@@ -151,17 +149,19 @@ final class Trends {
         } else
             ui.line(c, "No analyzed nights for this sound selection.", 14, UI.MUTED, false, 10);
         c = section(body, "Rested rating",
-            "Ratings come from your morning check-in. Only rated nights count toward the average.");
+            "Your morning check-in ratings (1–5). Only rated nights count toward the average.\n\n"
+                + "Green: 4–5 · Yellow: 3 · Red: 1–2");
         if (rated > 0) {
             double value = ratings / rated;
-            averageRow(c, "Avg. · " + rated + " rated nights",
+            averageRow(c, "Avg. · " + rated + (rated == 1 ? " rated night" : " rated nights"),
                 String.format(Locale.getDefault(), "%.1f", value), UI.ratingColor(value), 26, 8);
             chart(c, all, "rating", Double.NaN);
+            links(c, all, "rating");
         } else
             ui.line(c, "Add a sleep rating to chart how rested you feel.", 14, UI.MUTED, false, 10);
         c = section(body, "Bedtime consistency",
-            "Each night begins at noon. The dots mark each session’s start and end in local time. Solid "
-                + "lines show your goals and dashed lines show average bedtime and wake-up times.");
+            "Circles mark when recording started and diamonds mark when it ended. Dashed lines = averages; "
+                + "solid lines = your goals (when enabled in Settings).");
         Double averageBedtime = averageTiming(all, true);
         Double averageWake = averageTiming(all, false);
         if (averageBedtime != null || averageWake != null) {
@@ -175,9 +175,10 @@ final class Trends {
         }
         boolean enabled = a.prefs.getBoolean("goal", false);
         chart(c, all, "timing", Double.NaN);
+        links(c, all, "timing");
         c = section(body, "Compare tags",
-            "Compare checked-in nights with and without a tag. Duration uses tracked sessions, rates use "
-                + "analyzed audio, and ratings use your check-ins.");
+            "Compares average duration, sound episodes, and sleep rating on checked-in nights with vs. "
+                + "without the selected tag. Percentages show the difference.");
         String[] tagNames = new String[Night.TAG_ORDER.length];
         int selectedTag = 0;
         for (int i = 0; i < Night.TAG_ORDER.length; i++) {
@@ -232,12 +233,15 @@ final class Trends {
         c.addView(header);
         ui.weighted(header, ui.text(title, 19, UI.TEXT, true));
         if (headerAction != null) {
-            TextView filterButton = ui.text(filter < 0 ? "Filter  ▾" : "Filtered  ▾", 13,
-                filter < 0 ? UI.MUTED : UI.ACCENT, true);
-            ui.pad(filterButton, 6, 8);
+            FrameLayout filterButton = new FrameLayout(a);
+            filterButton.addView(new UI.Glyph(a, filter < 0 ? "Filter" : "FilterFilled",
+                filter < 0 ? UI.MUTED : UI.ACCENT),
+                new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
             filterButton.setContentDescription("Filter nighttime sounds");
+            filterButton.setFocusable(true);
+            filterButton.setClickable(true);
             filterButton.setOnClickListener(v -> headerAction.run());
-            header.addView(filterButton);
+            header.addView(filterButton, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)));
         }
         TextView info = ui.text("ⓘ", 20, UI.ACCENT, false);
         ui.pad(info, 8, 5);
@@ -271,21 +275,23 @@ final class Trends {
         divider(c);
 
         List<Double> durationWith = new ArrayList<>(), durationWithout = new ArrayList<>();
-        List<Double> rateWith = new ArrayList<>(), rateWithout = new ArrayList<>();
+        List<Double> episodesWith = new ArrayList<>(), episodesWithout = new ArrayList<>();
         List<Double> ratingWith = new ArrayList<>(), ratingWithout = new ArrayList<>();
         for (Day day : with) {
             if (day.duration > 0) durationWith.add((double) day.duration);
-            if (day.analyzedMs > 0) rateWith.add(day.count(-1) * 3600000 / day.analyzedMs);
+            double episodes = day.count(-1);
+            if (Double.isFinite(episodes)) episodesWith.add(episodes);
             if (day.ratings > 0) ratingWith.add(day.rating());
         }
         for (Day day : without) {
             if (day.duration > 0) durationWithout.add((double) day.duration);
-            if (day.analyzedMs > 0) rateWithout.add(day.count(-1) * 3600000 / day.analyzedMs);
+            double episodes = day.count(-1);
+            if (Double.isFinite(episodes)) episodesWithout.add(episodes);
             if (day.ratings > 0) ratingWithout.add(day.rating());
         }
         comparisonRow(c, "Sleep duration", durationWith, durationWithout, "nights", "duration");
         divider(c);
-        comparisonRow(c, "Episodes/hr", rateWith, rateWithout, "analyzed", "rate");
+        comparisonRow(c, "Episodes", episodesWith, episodesWithout, "analyzed", "episodes");
         divider(c);
         comparisonRow(c, "Sleep rating", ratingWith, ratingWithout, "rated", "rating");
     }
@@ -327,9 +333,9 @@ final class Trends {
                 text = Night.durationText(mean.longValue());
                 color = UI.durationColor(mean.longValue());
                 break;
-            case "rate":
-                text = String.format(Locale.getDefault(), "%.2f", mean);
-                color = mean == 0 ? UI.GREEN : mean <= .625 ? UI.AMBER : UI.RED;
+            case "episodes":
+                text = String.format(Locale.getDefault(), "%.1f", mean);
+                color = mean == 0 ? UI.GREEN : mean <= 5 ? UI.AMBER : UI.RED;
                 break;
             default:
                 text = String.format(Locale.getDefault(), "%.1f", mean);
@@ -338,7 +344,8 @@ final class Trends {
         TextView value = ui.text(text, 16, color, true);
         value.setGravity(Gravity.CENTER);
         cell.addView(value);
-        TextView count = ui.text(values.size() + " " + countLabel, 12, UI.MUTED, false);
+        String unit = "nights".equals(countLabel) && values.size() == 1 ? "night" : countLabel;
+        TextView count = ui.text(values.size() + " " + unit, 12, UI.MUTED, false);
         count.setGravity(Gravity.CENTER);
         cell.addView(count);
         if (tagged && !other.isEmpty()) {
@@ -373,8 +380,9 @@ final class Trends {
         LinearLayout heading = ui.row();
         ui.add(c, heading, 10);
         ui.weighted(heading,
-            ui.text(d.date.format(DateTimeFormatter.ofPattern("EEE, MMM d")), 15, UI.TEXT, true));
+            ui.text(d.date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")), 15, UI.TEXT, true));
         TextView close = ui.text("×", 22, UI.MUTED, true);
+        ui.pad(close, 8, 2);
         close.setContentDescription("Close selected night details");
         close.setOnClickListener(v -> {
             selected = -1;
@@ -383,10 +391,37 @@ final class Trends {
         });
         heading.addView(close);
         if (d.nights.isEmpty())
-            ui.line(c, "No session recorded", 14, UI.MUTED, false, 5);
-        for (Night n : d.nights)
-            ui.action(c, Night.format(n.start, "HH:mm") + " – " + Night.format(n.end, "HH:mm") + "   ›",
-                () -> a.open(n.id));
+            ui.line(c, "No sessions recorded", 14, UI.MUTED, false, 6);
+        for (Night n : d.nights) {
+            LinearLayout row = ui.row();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            ui.pad(row, 4, 8);
+            ui.add(c, row, 4);
+            FrameLayout badge = new FrameLayout(a);
+            badge.setBackground(ui.bg(0x1ac4ccff, 12));
+            badge.addView(new UI.Glyph(a, "Track", UI.ACCENT),
+                new FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER));
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42));
+            badgeLp.rightMargin = ui.dp(12);
+            row.addView(badge, badgeLp);
+            LinearLayout info = ui.column();
+            ui.weighted(row, info);
+            ui.line(info, Night.format(n.start, "HH:mm"), 16, UI.TEXT, true, 0);
+            if (n.sample)
+                ui.line(info, "Sample session", 12, UI.MUTED, false, 2);
+            LinearLayout stats = ui.row();
+            ui.add(info, stats, 3);
+            stats.addView(ui.text(Night.durationText(n.duration), 14, UI.durationColor(n.duration), true));
+            stats.addView(ui.text("  ·  ", 14, UI.MUTED, false));
+            String episodes = n.pendingMs > 0 ? "Pending"
+                : n.episodes.size() + (n.episodes.size() == 1 ? " episode" : " episodes");
+            int epColor = n.pendingMs > 0 ? UI.MUTED : UI.countColor(n.episodes.size());
+            stats.addView(ui.text(episodes, 14, epColor, true));
+            row.addView(ui.text("›", 20, UI.MUTED, false));
+            row.setFocusable(true);
+            row.setClickable(true);
+            row.setOnClickListener(v -> a.open(n.id));
+        }
     }
     private void chart(LinearLayout c, List<Day> all, String kind, double average) {
         c.addView(new Plot(all, kind, average), new LinearLayout.LayoutParams(-1, ui.dp(167)));
@@ -466,10 +501,11 @@ final class Trends {
                 min = Math.floor(min) - 1;
                 max = Math.ceil(max) + 1;
             } else if (kind.equals("rating")) {
-                min = 1;
-                max = 5;
-            } else
-                max = Math.ceil(max);
+                min = 0.5;
+                max = 5.5;
+            } else {
+                max = Math.max(1.0, max) * 1.1;
+            }
             setContentDescription(description.toString());
         }
         double value(Day d) {
@@ -482,6 +518,33 @@ final class Trends {
                     return d.rating();
             }
         }
+        private List<Double> yTicks() {
+            List<Double> out = new ArrayList<>();
+            if (kind.equals("rating")) {
+                for (int v = 1; v <= 5; v++)
+                    out.add((double) v);
+                return out;
+            }
+            double span = Math.max(1, max - min);
+            int step = kind.equals("timing") ? timingStep(span) : niceStep(span, 4);
+            double start = kind.equals("timing") ? Math.ceil(min / step) * step : 0;
+            for (double v = start; v <= max + 1e-6; v += step)
+                out.add(v);
+            return out;
+        }
+        private int timingStep(double span) {
+            for (int s : new int[] {1, 2, 3, 4, 6})
+                if (span / s <= 5)
+                    return s;
+            return 6;
+        }
+        private int niceStep(double span, int targetTicks) {
+            double raw = span / Math.max(1, targetTicks);
+            double mag = Math.pow(10, Math.floor(Math.log10(Math.max(1e-6, raw))));
+            double norm = raw / mag;
+            int base = norm <= 1.2 ? 1 : norm <= 2.5 ? 2 : norm <= 5 ? 5 : 10;
+            return Math.max(1, (int) Math.round(base * mag));
+        }
         float y(double v) {
             return (float) (bottom - (v - min) / (max - min) * (bottom - top));
         }
@@ -493,27 +556,22 @@ final class Trends {
         }
         @Override
         protected void onDraw(Canvas c) {
-            left = ui.dp(kind.equals("timing") ? 42 : 27);
-            right = getWidth() - ui.dp(5);
+            left = ui.dp(5);
+            right = getWidth() - ui.dp(kind.equals("timing") ? 46 : 29);
             top = ui.dp(17);
             bottom = getHeight() - ui.dp(27);
             slot = (right - left) / days;
             p.setTextSize(ui.dp(10));
             p.setStrokeWidth(ui.dp(1));
-            p.setTextAlign(Paint.Align.RIGHT);
-            int ticks = kind.equals("sounds") ? (int) Math.min(4, max) : 4;
-            for (int j = 0; j <= ticks; j++) {
-                double v = min + (max - min) * j / ticks;
-                if (kind.equals("sounds"))
-                    v = Math.round(v);
+            p.setTextAlign(Paint.Align.LEFT);
+            for (double v : yTicks()) {
                 p.setColor(UI.SOFT);
                 c.drawLine(left, y(v), right, y(v), p);
                 p.setColor(UI.MUTED);
                 String label = kind.equals("timing")
                     ? UI.clock((int) Math.round(v * 60) % 1440)
-                    : String.format(Locale.getDefault(), v == Math.rint(v) ? "%.0f" : "%.1f", v)
-                        + (kind.equals("duration") ? "h" : "");
-                c.drawText(label, left - ui.dp(4), y(v) + ui.dp(3), p);
+                    : ((int) Math.round(v)) + (kind.equals("duration") ? "h" : "");
+                c.drawText(label, right + ui.dp(6), y(v) + ui.dp(3), p);
             }
             float prevX = -1, prevY = 0;
             for (int i = 0; i < days; i++) {
@@ -521,10 +579,13 @@ final class Trends {
                 float x = left + (i + .5f) * slot;
                 double v = value(d);
                 if (kind.equals("timing")) {
+                    int alpha = selectedChart.equals(kind) && selected >= 0 && selected != i ? 125 : 255;
                     for (Night n : d.nights) {
                         p.setColor(UI.ACCENT);
+                        p.setAlpha(alpha);
                         c.drawCircle(x, y(timing(n.start, d.date)), ui.dp(3), p);
                         p.setColor(UI.MINT);
+                        p.setAlpha(alpha);
                         c.save();
                         float ey = y(timing(n.end, d.date));
                         c.rotate(45, x, ey);
@@ -532,6 +593,7 @@ final class Trends {
                         c.drawRect(x - r, ey - r, x + r, ey + r, p);
                         c.restore();
                     }
+                    p.setAlpha(255);
                 } else if (Double.isFinite(v)) {
                     if (kind.equals("rating")) {
                         if (prevX >= 0) {
@@ -539,7 +601,10 @@ final class Trends {
                             c.drawLine(prevX, prevY, x, y(v), p);
                         }
                         p.setColor(UI.ratingColor(v));
+                        if (selectedChart.equals(kind) && selected >= 0 && selected != i)
+                            p.setAlpha(125);
                         c.drawCircle(x, y(v), ui.dp(3), p);
+                        p.setAlpha(255);
                         prevX = x;
                         prevY = y(v);
                     } else {
@@ -576,8 +641,6 @@ final class Trends {
         }
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            if (!kind.equals("duration") && !kind.equals("sounds"))
-                return false;
             if (ev.getAction() == MotionEvent.ACTION_UP && slot > 0) {
                 int tapped = Math.max(0, Math.min(days - 1, (int) ((ev.getX() - left) / slot)));
                 if (selectedChart.equals(kind) && selected == tapped) {
