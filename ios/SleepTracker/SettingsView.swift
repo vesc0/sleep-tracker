@@ -171,12 +171,12 @@ struct SettingsView: View {
                             LabeledContent("Build", value: bundleValue("CFBundleVersion"))
                             explanation("Release notes", "Added bedtime reminders, recording preferences, interruption recovery, audio retention, and session exports.")
                             Link("Send feedback on GitHub", destination: URL(string: "https://github.com/vesc0/sleep-tracker/issues")!)
-                        }.listRowBackground(surface).navigationTitle("About").scrollContentBackground(.hidden).background(nightBackground)
+                        }.listRowBackground(surface).navigationTitle("About").scrollContentBackground(.hidden).background(AmbientBackground())
                     }
                 }.listRowBackground(surface)
             }
             .scrollContentBackground(.hidden)
-            .background(nightBackground)
+            .background(AmbientBackground())
             .navigationTitle("Settings")
             .tint(accent)
             .task { await model.maintainAudio() }
@@ -331,7 +331,7 @@ struct SettingsView: View {
                 }.listRowBackground(surface)
             }
             .scrollContentBackground(.hidden)
-            .background(nightBackground)
+            .background(AmbientBackground())
             .navigationTitle("Clear recordings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -403,7 +403,7 @@ struct SettingsView: View {
         }
         .navigationTitle("How it works")
         .scrollContentBackground(.hidden)
-        .background(nightBackground)
+        .background(AmbientBackground())
     }
 
     private func explanation(_ title: String, _ text: String) -> some View {

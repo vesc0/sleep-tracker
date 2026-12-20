@@ -112,7 +112,7 @@ struct SessionSoundsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(surface, in: RoundedRectangle(cornerRadius: 16))
+        .glassCard(cornerRadius: 16)
     }
 
     private func dismissedRow(_ title: String, time: Date, restore: @escaping () -> Void) -> some View {
@@ -162,7 +162,7 @@ struct SessionSoundsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(surface, in: RoundedRectangle(cornerRadius: 16))
+        .glassCard(cornerRadius: 16)
     }
 
     private func level(_ title: String, _ value: Double) -> some View {

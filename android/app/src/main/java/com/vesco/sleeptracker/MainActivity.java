@@ -276,7 +276,7 @@ public final class MainActivity extends Activity {
         detail.fullWave = null;
         detail.fullRecording = null;
         root = ui.column();
-        root.setBackgroundColor(UI.BG);
+        root.setBackground(ui.ambientBackground());
         setContentView(root);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -390,8 +390,7 @@ public final class MainActivity extends Activity {
     private void nav() {
         LinearLayout nav = ui.row();
         ui.pad(nav, 5, 5);
-        android.graphics.drawable.GradientDrawable shell = ui.bg(0xff252a38, 34);
-        shell.setStroke(ui.dp(1), 0x70444b60);
+        android.graphics.drawable.GradientDrawable shell = ui.glassBg(34);
         nav.setBackground(shell);
         nav.setElevation(ui.dp(8));
         int width = Math.min(ui.dp(460), getResources().getDisplayMetrics().widthPixels - ui.dp(32));
@@ -407,7 +406,7 @@ public final class MainActivity extends Activity {
             ui.pad(item, 0, 2);
             item.setMinimumHeight(ui.dp(54));
             if (i == tab)
-                item.setBackground(ui.bg(UI.BG, 28));
+                item.setBackground(ui.bg(0x88090b13, 28));
             UI.Glyph icon = new UI.Glyph(this, tabs[i], color);
             item.addView(icon, new LinearLayout.LayoutParams(ui.dp(25), ui.dp(25)));
             ui.center(item, tabs[i], 12, color, i == tab, 2);
@@ -626,7 +625,7 @@ public final class MainActivity extends Activity {
         ui.pad(col, 8, 16);
         android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] {0xff1c2238, UI.SOFT});
+            new int[] {0x701c2238, UI.GLASS});
         cardBg.setCornerRadius(ui.dp(20));
         cardBg.setStroke(ui.dp(1), 0x4dc4ccff);
         col.setBackground(cardBg);

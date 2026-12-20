@@ -351,7 +351,7 @@ final class Detail {
         LinearLayout c = ui.column();
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         ui.pad(c, 10, 12);
-        c.setBackground(ui.bg(UI.CARD, 16));
+        c.setBackground(ui.bg(0x440d101c, 16));
         ui.weighted(row, c);
         ui.center(c, value, 20, color, true, 0);
         ui.center(c, label, 12, UI.MUTED, false, 5);
@@ -360,7 +360,7 @@ final class Detail {
         LinearLayout c = ui.column();
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         ui.pad(c, 10, 12);
-        c.setBackground(ui.bg(UI.CARD, 16));
+        c.setBackground(ui.bg(0x440d101c, 16));
         ui.weighted(row, c);
         String value = n.rating > 0 ? "" + n.rating : "Add";
         int color = n.rating > 0 ? UI.ratingColor(n.rating) : UI.ACCENT;

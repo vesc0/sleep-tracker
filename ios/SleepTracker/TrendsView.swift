@@ -122,7 +122,7 @@ struct TrendsView: View {
                     .onChange(of: nights.first?.date) { _, _ in selection = nil }
                 }
             }
-            .background(nightBackground.ignoresSafeArea())
+            .background(AmbientBackground())
             .navigationTitle("Trends")
             .navigationBarTitleDisplayMode(.large)
         }
@@ -526,7 +526,7 @@ struct TrendsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(surface, in: RoundedRectangle(cornerRadius: 18))
+        .glassCard(cornerRadius: 18)
     }
 
     private func soundRateColor(_ rate: Double) -> Color {

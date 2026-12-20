@@ -11,7 +11,7 @@ import android.widget.*;
 import java.util.Locale;
 
 final class UI {
-    static final int BG = 0xff0d0f1a, CARD = 0xff171c2b, SOFT = 0xff282e43, ACCENT = 0xffc4ccff,
+    static final int BG = 0xff090b13, CARD = 0xff171c2b, GLASS = 0x6b191e30, SOFT = 0xff282e43, ACCENT = 0xffc4ccff,
                      TEXT = 0xfff4f3fc, MUTED = 0xffa8b3cc, GREEN = 0xff6cdb9d, AMBER = 0xffffd477,
                      RED = 0xffff858b, MINT = 0xff60e3cc;
     final Activity a;
@@ -26,6 +26,46 @@ final class UI {
         d.setColor(color);
         d.setCornerRadius(dp(radius));
         return d;
+    }
+    GradientDrawable glassBg(int radius) {
+        GradientDrawable d = bg(GLASS, radius);
+        d.setStroke(1, 0x12c4ccff);
+        return d;
+    }
+    android.graphics.drawable.Drawable ambientBackground() {
+        return new android.graphics.drawable.Drawable() {
+            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+            @Override
+            public void draw(Canvas c) {
+                Rect b = getBounds();
+                float w = Math.max(1, b.width()), h = Math.max(1, b.height());
+                c.drawColor(BG);
+                drawGlow(c, w * .18f, h * .10f, w * 1.15f, 0x1d4473, 0.52f);
+                drawGlow(c, w * .88f, h * .16f, w * 1.10f, 0x472578, 0.48f);
+                drawGlow(c, w * .48f, h * .44f, w * 1.05f, 0x1f3068, 0.34f);
+                drawGlow(c, w * .18f, h * .82f, w * 1.00f, 0x332066, 0.28f);
+            }
+            private void drawGlow(Canvas c, float cx, float cy, float r, int rgb, float alpha) {
+                int[] colors = {
+                    withAlpha(rgb, alpha),
+                    withAlpha(rgb, alpha * 0.68f),
+                    withAlpha(rgb, alpha * 0.30f),
+                    withAlpha(rgb, alpha * 0.08f),
+                    rgb & 0x00ffffff
+                };
+                p.setShader(new RadialGradient(cx, cy, r, colors,
+                    new float[] {0f, .32f, .65f, .85f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, cy, r, p);
+                p.setShader(null);
+            }
+            private int withAlpha(int rgb, float alpha) {
+                int a = Math.max(0, Math.min(255, Math.round(alpha * 255)));
+                return (a << 24) | (rgb & 0x00ffffff);
+            }
+            @Override public void setAlpha(int alpha) {}
+            @Override public void setColorFilter(ColorFilter cf) {}
+            @Override public int getOpacity() { return PixelFormat.OPAQUE; }
+        };
     }
     LinearLayout column() {
         LinearLayout l = new LinearLayout(a);
@@ -42,7 +82,7 @@ final class UI {
     }
     LinearLayout card(LinearLayout parent) {
         LinearLayout c = column();
-        c.setBackground(bg(CARD, 19));
+        c.setBackground(glassBg(19));
         pad(c, 16, 15);
         add(parent, c, 12);
         return c;
@@ -432,7 +472,7 @@ final class UI {
                 c.translate(getWidth() / 2f, getHeight() / 2f);
                 c.scale(u, u);
                 p.setStyle(Paint.Style.FILL);
-                p.setShader(new RadialGradient(0, 0, 152, 0x1fc4ccff, BG, Shader.TileMode.CLAMP));
+                p.setShader(new RadialGradient(0, 0, 152, 0x1ac4ccff, 0x40090b13, Shader.TileMode.CLAMP));
                 c.drawCircle(0, 0, 152, p);
                 p.setShader(null);
                 p.setStyle(Paint.Style.STROKE);

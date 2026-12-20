@@ -56,7 +56,7 @@ struct TrackView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(nightBackground.ignoresSafeArea())
+            .background(AmbientBackground())
             .navigationTitle("Sleep Tracker")
             .navigationBarTitleDisplayMode(.large)
         }
@@ -155,7 +155,7 @@ struct TrackView: View {
                 Button { draft = alarm ?? defaultAlarmTime } label: {
                     content
                         .background(
-                            LinearGradient(colors: [Color(red: 0.11, green: 0.133, blue: 0.22), surface],
+                            LinearGradient(colors: [Color(red: 0.13, green: 0.16, blue: 0.28).opacity(0.45), surface],
                                            startPoint: .top, endPoint: .bottom),
                             in: RoundedRectangle(cornerRadius: 20)
                         )
@@ -307,7 +307,7 @@ private struct ClockFace: View {
         GeometryReader { geometry in
             let diameter = geometry.size.width
             ZStack {
-                Circle().fill(RadialGradient(colors: [accent.opacity(0.12), nightBackground],
+                Circle().fill(RadialGradient(colors: [accent.opacity(0.10), nightBackground.opacity(0.26)],
                                              center: .center, startRadius: 0, endRadius: diameter / 2))
                 Circle().strokeBorder(accent.opacity(listening ? 0.9 : 0.38), lineWidth: 1.2)
                     .shadow(color: listening ? accent : .clear, radius: 5)

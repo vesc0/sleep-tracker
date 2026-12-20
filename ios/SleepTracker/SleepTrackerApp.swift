@@ -17,10 +17,57 @@ struct SleepTrackerApp: App {
     }
 }
 
-let nightBackground = Color(red: 0.05, green: 0.06, blue: 0.10)
-let surface = Color(red: 0.09, green: 0.11, blue: 0.17)
+let nightBackground = Color(red: 0.035, green: 0.043, blue: 0.075)
+let surface = Color(red: 0.12, green: 0.15, blue: 0.25).opacity(0.48)
 let accent = Color(red: 0.77, green: 0.80, blue: 1.0)
 let muted = Color(red: 0.66, green: 0.70, blue: 0.80)
+
+struct AmbientBackground: View {
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                nightBackground
+                glow(color: Color(red: 0.12, green: 0.30, blue: 0.52), opacity: 0.48,
+                     center: CGPoint(x: w * 0.18, y: h * 0.10), radius: w * 0.95)
+                glow(color: Color(red: 0.30, green: 0.16, blue: 0.54), opacity: 0.44,
+                     center: CGPoint(x: w * 0.88, y: h * 0.16), radius: w * 0.92)
+                glow(color: Color(red: 0.13, green: 0.20, blue: 0.44), opacity: 0.30,
+                     center: CGPoint(x: w * 0.48, y: h * 0.44), radius: w * 0.88)
+                glow(color: Color(red: 0.20, green: 0.13, blue: 0.40), opacity: 0.26,
+                     center: CGPoint(x: w * 0.18, y: h * 0.82), radius: w * 0.85)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private func glow(color: Color, opacity: Double, center: CGPoint, radius: CGFloat) -> some View {
+        Circle()
+            .fill(RadialGradient(
+                stops: [
+                    .init(color: color.opacity(opacity), location: 0.0),
+                    .init(color: color.opacity(opacity * 0.68), location: 0.32),
+                    .init(color: color.opacity(opacity * 0.30), location: 0.65),
+                    .init(color: color.opacity(opacity * 0.08), location: 0.85),
+                    .init(color: color.opacity(0), location: 1.0)
+                ],
+                center: .center, startRadius: 0, endRadius: radius
+            ))
+            .frame(width: radius * 2, height: radius * 2)
+            .position(center)
+    }
+}
+
+extension View {
+    func glassCard(cornerRadius: CGFloat = 16) -> some View {
+        self
+            .background(.ultraThinMaterial.opacity(0.16), in: RoundedRectangle(cornerRadius: cornerRadius))
+            .background(surface, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(accent.opacity(0.06), lineWidth: 0.5))
+    }
+}
 
 struct SleepTrackerView: View {
     @EnvironmentObject private var model: SessionModel
@@ -127,7 +174,7 @@ private struct HistoryView: View {
                 }
             }
             .scrollBounceBehavior(.always, axes: .vertical)
-            .background(nightBackground.ignoresSafeArea())
+            .background(AmbientBackground())
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -168,20 +215,40 @@ private struct HistoryView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if selecting {
-                    Button(deleteTitle, systemImage: "trash", role: .destructive) { confirmDelete = true }
-                        .buttonStyle(.bordered)
-                        .disabled(selection.isEmpty || model.managingAudio)
-                        .padding(8)
-                        .frame(maxWidth: .infinity)
-                        .background(nightBackground)
-                        .confirmationDialog("Delete the selected sessions and their recordings?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                            Button(deleteTitle, role: .destructive) {
-                                for night in nights where selection.contains(night.id) { model.delete(night) }
-                                selection.formIntersection(model.historyNights.map(\.id))
-                                if selection.isEmpty { endSelection() }
+                if selecting && !selection.isEmpty {
+                    Group {
+                        if #available(iOS 26.0, *) {
+                            Button { confirmDelete = true } label: {
+                                Label(deleteTitle, systemImage: "trash")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.red)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
                             }
+                            .buttonStyle(.glass)
+                        } else {
+                            Button { confirmDelete = true } label: {
+                                Label(deleteTitle, systemImage: "trash")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.red)
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 12)
+                                    .background(.ultraThinMaterial, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7))
+                            }
+                            .buttonStyle(.plain)
                         }
+                    }
+                    .disabled(model.managingAudio)
+                    .padding(8)
+                    .frame(maxWidth: .infinity)
+                    .confirmationDialog("Delete the selected sessions and their recordings?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                        Button(deleteTitle, role: .destructive) {
+                            for night in nights where selection.contains(night.id) { model.delete(night) }
+                            selection.formIntersection(model.historyNights.map(\.id))
+                            if selection.isEmpty { endSelection() }
+                        }
+                    }
                 }
             }
             .onChange(of: nights.map(\.id)) { _, ids in
@@ -249,7 +316,7 @@ struct NightRow: View {
             }
         }
         .padding(14)
-        .background(surface, in: RoundedRectangle(cornerRadius: 19))
+        .glassCard(cornerRadius: 19)
         .contentShape(Rectangle())
     }
 }
@@ -331,7 +398,7 @@ private struct NightDetail: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
             }
-            .background(nightBackground.ignoresSafeArea())
+            .background(AmbientBackground())
             .navigationTitle("Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -445,7 +512,7 @@ private struct NightDetail: View {
             }
         }
         .padding(14)
-        .background(surface, in: RoundedRectangle(cornerRadius: 16))
+        .glassCard(cornerRadius: 16)
     }
 
     @ViewBuilder private var summaryMetrics: some View {
@@ -475,8 +542,11 @@ private struct NightDetail: View {
                             .offset(x: 14)
                     }
             }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, alignment: .center)
-            .contentShape(Rectangle())
+            .background(Color(red: 0.05, green: 0.06, blue: 0.11).opacity(0.42), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
         .disabled(model.analyzingID == night.id)
@@ -506,7 +576,10 @@ private struct NightDetail: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.75)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, alignment: .center)
+        .background(Color(red: 0.05, green: 0.06, blue: 0.11).opacity(0.42), in: RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .combine)
     }
 }
@@ -536,7 +609,7 @@ private struct InterruptionReport: View {
                 .listRowBackground(surface)
             }
             .scrollContentBackground(.hidden)
-            .background(nightBackground)
+            .background(AmbientBackground())
             .navigationTitle("Interruptions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -607,7 +680,7 @@ private struct NightCheckInEditor: View {
                 .frame(maxWidth: .infinity, alignment: .top)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(nightBackground.ignoresSafeArea())
+            .background(AmbientBackground())
             .navigationTitle("Sleep rating")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -637,7 +710,7 @@ private struct NightCheckInEditor: View {
             content()
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(surface, in: RoundedRectangle(cornerRadius: 16))
+                .glassCard(cornerRadius: 16)
         }
     }
 }
@@ -746,7 +819,7 @@ struct EpisodeLabelEditor: View {
                 .listRowBackground(surface)
             }
             .scrollContentBackground(.hidden)
-            .background(nightBackground)
+            .background(AmbientBackground())
             .navigationTitle("Edit labels")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

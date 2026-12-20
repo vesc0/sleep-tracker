@@ -272,7 +272,7 @@ final class Preferences {
     private LinearLayout section(LinearLayout root, String title) {
         ui.line(root, title, 15, UI.MUTED, true, 17);
         LinearLayout c = ui.column();
-        c.setBackground(ui.bg(UI.CARD, 20));
+        c.setBackground(ui.glassBg(20));
         ui.pad(c, 16, 5);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = ui.dp(6);
