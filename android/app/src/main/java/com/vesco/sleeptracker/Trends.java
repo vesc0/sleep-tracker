@@ -149,31 +149,33 @@ final class Trends {
         } else
             ui.line(c, "No analyzed nights for this sound selection.", 14, UI.MUTED, false, 10);
         c = section(body, "Rested rating",
-            "Your morning check-in ratings (1–5). Only rated nights count toward the average.\n\n"
-                + "Green: 4–5 · Yellow: 3 · Red: 1–2");
+            "Your morning check-in ratings (1–5). Dashed line = average of rated nights.");
         if (rated > 0) {
             double value = ratings / rated;
             averageRow(c, "Avg. · " + rated + (rated == 1 ? " rated night" : " rated nights"),
-                String.format(Locale.getDefault(), "%.1f", value), UI.ratingColor(value), 26, 8);
-            chart(c, all, "rating", Double.NaN);
+                String.format(Locale.getDefault(), "%.1f", value), 0xff818cf8, 26, 8);
+            chart(c, all, "rating", value);
             links(c, all, "rating");
         } else
             ui.line(c, "Add a sleep rating to chart how rested you feel.", 14, UI.MUTED, false, 10);
         c = section(body, "Bedtime consistency",
-            "Circles mark when recording started and diamonds mark when it ended. Dashed lines = averages; "
-                + "solid lines = your goals (when enabled in Settings).");
+            "Each capsule spans your bedtime (purple) to wake-up (amber). Dashed lines = typical bedtime and "
+                + "wake-up; shaded band = your goal window (when enabled in Settings).");
         Double averageBedtime = averageTiming(all, true);
         Double averageWake = averageTiming(all, false);
         if (averageBedtime != null || averageWake != null) {
             LinearLayout averages = ui.row();
+            averages.setGravity(Gravity.CENTER_VERTICAL);
             ui.add(c, averages, 8);
-            averages.addView(ui.text("Avg.", 14, UI.MUTED, false));
-            if (averageBedtime != null)
-                ui.weighted(averages, timingSummary("●", "Bedtime", averageBedtime, UI.ACCENT));
-            if (averageWake != null)
-                ui.weighted(averages, timingSummary("◆", "Wake-up", averageWake, UI.MINT));
+            averages.addView(timingStat("Typical bedtime", 0xff7a6cff, 0xffa5b4fc, averageBedtime));
+            View sep = new View(a);
+            sep.setBackgroundColor(0x1fffffff);
+            LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(ui.dp(1), ui.dp(30));
+            sepLp.leftMargin = ui.dp(18);
+            sepLp.rightMargin = ui.dp(18);
+            averages.addView(sep, sepLp);
+            averages.addView(timingStat("Typical wake-up", 0xffffb347, 0xfffcd34d, averageWake));
         }
-        boolean enabled = a.prefs.getBoolean("goal", false);
         chart(c, all, "timing", Double.NaN);
         links(c, all, "timing");
         c = section(body, "Compare tags",
@@ -193,14 +195,19 @@ final class Trends {
         }));
         compare(c, all);
     }
-    private LinearLayout timingSummary(String symbol, String label, double hour, int color) {
-        LinearLayout item = ui.row();
-        TextView marker = ui.text(symbol, 16, color, true);
-        item.addView(marker);
-        TextView title = ui.text(" " + label + " ", 13, color, false);
-        item.addView(title);
-        item.addView(ui.text(timeText(hour), 14, UI.TEXT, true));
-        return item;
+    private LinearLayout timingStat(String label, int dotColor, int valueColor, Double hour) {
+        LinearLayout col = ui.column();
+        LinearLayout topRow = ui.row();
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(a);
+        dot.setBackground(ui.bg(dotColor, 4));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(ui.dp(7), ui.dp(7));
+        dotLp.rightMargin = ui.dp(5);
+        topRow.addView(dot, dotLp);
+        topRow.addView(ui.text(label, 12, UI.MUTED, false));
+        col.addView(topRow);
+        ui.line(col, hour == null ? "—" : timeText(hour), 20, hour == null ? UI.MUTED : valueColor, true, 2);
+        return col;
     }
     private int goal(boolean bed) {
         int b = a.prefs.getInt("bed", 1380);
@@ -521,8 +528,9 @@ final class Trends {
         private List<Double> yTicks() {
             List<Double> out = new ArrayList<>();
             if (kind.equals("rating")) {
-                for (int v = 1; v <= 5; v++)
-                    out.add((double) v);
+                out.add(1.0);
+                out.add(3.0);
+                out.add(5.0);
                 return out;
             }
             double span = Math.max(1, max - min);
@@ -533,7 +541,7 @@ final class Trends {
             return out;
         }
         private int timingStep(double span) {
-            for (int s : new int[] {1, 2, 3, 4, 6})
+            for (int s : new int[] {2, 3, 4, 6})
                 if (span / s <= 5)
                     return s;
             return 6;
@@ -546,97 +554,235 @@ final class Trends {
             return Math.max(1, (int) Math.round(base * mag));
         }
         float y(double v) {
+            if (kind.equals("timing"))
+                return (float) (top + (v - min) / (max - min) * (bottom - top));
             return (float) (bottom - (v - min) / (max - min) * (bottom - top));
         }
         void reference(Canvas c, double value, int color, boolean dashed) {
+            p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(ui.dp(1.2f));
             p.setColor(color);
-            p.setPathEffect(dashed ? new DashPathEffect(new float[] {ui.dp(4), ui.dp(4)}, 0) : null);
+            p.setPathEffect(dashed ? new DashPathEffect(new float[] {ui.dp(5), ui.dp(4)}, 0) : null);
             c.drawLine(left, y(value), right, y(value), p);
             p.setPathEffect(null);
+            p.setStyle(Paint.Style.FILL);
+        }
+        private int[] barPalette(Day d, double v) {
+            if (kind.equals("sounds")) {
+                if (v <= 0) return new int[] {0xff4ade80, 0xff10b981};
+                if (v <= 5) return new int[] {0xfffcd34d, 0xfff59e0b};
+                return new int[] {0xfffb7185, 0xffe11d48};
+            }
+            double hours = d.duration / 3600000.0;
+            if (hours < 6) return new int[] {0xfffb7185, 0xffe11d48};
+            if (hours < 7) return new int[] {0xfffcd34d, 0xfff59e0b};
+            return new int[] {0xff4ade80, 0xff10b981};
+        }
+        private int withAlpha(int rgb, float alpha) {
+            int a8 = Math.max(0, Math.min(255, Math.round(alpha * 255f)));
+            return (a8 << 24) | (rgb & 0x00ffffff);
         }
         @Override
         protected void onDraw(Canvas c) {
             left = ui.dp(5);
             right = getWidth() - ui.dp(kind.equals("timing") ? 46 : 29);
-            top = ui.dp(17);
-            bottom = getHeight() - ui.dp(27);
+            top = ui.dp(14);
+            bottom = getHeight() - ui.dp(25);
             slot = (right - left) / days;
+            p.setShader(null);
+            p.setStyle(Paint.Style.FILL);
             p.setTextSize(ui.dp(10));
             p.setStrokeWidth(ui.dp(1));
             p.setTextAlign(Paint.Align.LEFT);
             for (double v : yTicks()) {
-                p.setColor(UI.SOFT);
+                p.setColor(0x14c4ccff);
                 c.drawLine(left, y(v), right, y(v), p);
                 p.setColor(UI.MUTED);
                 String label = kind.equals("timing")
-                    ? UI.clock((int) Math.round(v * 60) % 1440)
+                    ? UI.clock(((int) Math.round(v * 60) % 1440 + 1440) % 1440)
                     : ((int) Math.round(v)) + (kind.equals("duration") ? "h" : "");
                 c.drawText(label, right + ui.dp(6), y(v) + ui.dp(3), p);
             }
-            float prevX = -1, prevY = 0;
+
+            if (kind.equals("timing") && a.prefs.getBoolean("goal", false)) {
+                float yG1 = y(bedGoal), yG2 = y(wakeGoal);
+                p.setAlpha(255);
+                p.setShader(new LinearGradient(0, yG1, 0, yG2,
+                    new int[] {0x1c7a6cff, 0x0d8b80ff, 0x1cffb347},
+                    new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                c.drawRoundRect(left, yG1, right, yG2, ui.dp(6), ui.dp(6), p);
+                p.setShader(null);
+                p.setStrokeWidth(ui.dp(0.9f));
+                p.setColor(0x4d7a6cff);
+                c.drawLine(left, yG1, right, yG1, p);
+                p.setColor(0x4dffb347);
+                c.drawLine(left, yG2, right, yG2, p);
+                p.setAlpha(255);
+            }
+
+            if (kind.equals("rating")) {
+                List<float[]> pts = new ArrayList<>();
+                List<Integer> idxs = new ArrayList<>();
+                for (int i = 0; i < days; i++) {
+                    double v = value(data.get(i));
+                    if (Double.isFinite(v)) {
+                        pts.add(new float[] {left + (i + .5f) * slot, y(v)});
+                        idxs.add(i);
+                    }
+                }
+                if (Double.isFinite(average))
+                    reference(c, average, 0x5ce0e7ff, true);
+                if (pts.size() > 1) {
+                    Path linePath = new Path();
+                    linePath.moveTo(pts.get(0)[0], pts.get(0)[1]);
+                    for (int k = 0; k < pts.size() - 1; k++) {
+                        float[] p0 = pts.get(k), p1 = pts.get(k + 1);
+                        float mx = (p0[0] + p1[0]) / 2f;
+                        linePath.cubicTo(mx, p0[1], mx, p1[1], p1[0], p1[1]);
+                    }
+                    float ext = ui.dp(days <= 7 ? 20 : 12);
+                    float spanX0 = Math.max(left, pts.get(0)[0] - ext);
+                    float spanX1 = Math.min(right, pts.get(pts.size() - 1)[0] + ext);
+                    Path areaPath = new Path();
+                    areaPath.moveTo(spanX0, pts.get(0)[1]);
+                    areaPath.lineTo(pts.get(0)[0], pts.get(0)[1]);
+                    for (int k = 0; k < pts.size() - 1; k++) {
+                        float[] p0 = pts.get(k), p1 = pts.get(k + 1);
+                        float mx = (p0[0] + p1[0]) / 2f;
+                        areaPath.cubicTo(mx, p0[1], mx, p1[1], p1[0], p1[1]);
+                    }
+                    areaPath.lineTo(spanX1, pts.get(pts.size() - 1)[1]);
+                    areaPath.lineTo(spanX1, bottom);
+                    areaPath.lineTo(spanX0, bottom);
+                    areaPath.close();
+
+                    int layer = c.saveLayer(left, top, right, bottom, null);
+                    p.setAlpha(255);
+                    p.setStyle(Paint.Style.FILL);
+                    p.setShader(new LinearGradient(0, top, 0, bottom,
+                        new int[] {0x57818cf8, 0x146366f1, 0x006366f1},
+                        new float[] {0f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+                    c.drawPath(areaPath, p);
+                    p.setAlpha(255);
+                    p.setShader(new LinearGradient(spanX0, 0, spanX1, 0,
+                        new int[] {0x00ffffff, 0xffffffff, 0xffffffff, 0x00ffffff},
+                        new float[] {0f, 0.14f, 0.86f, 1f}, Shader.TileMode.CLAMP));
+                    p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+                    c.drawRect(left, top, right, bottom, p);
+                    p.setXfermode(null);
+                    p.setShader(null);
+                    c.restoreToCount(layer);
+
+                    p.setAlpha(255);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(ui.dp(2.4f));
+                    p.setStrokeCap(Paint.Cap.ROUND);
+                    p.setStrokeJoin(Paint.Join.ROUND);
+                    p.setShadowLayer(ui.dp(4), 0, ui.dp(1), 0x6b818cf8);
+                    p.setShader(new LinearGradient(pts.get(0)[0], 0, pts.get(pts.size() - 1)[0], 0,
+                        new int[] {0xb86366f1, 0xff818cf8, 0xffa5b4fc, 0xb8818cf8},
+                        new float[] {0f, 0.18f, 0.82f, 1f}, Shader.TileMode.CLAMP));
+                    c.drawPath(linePath, p);
+                    p.clearShadowLayer();
+                    p.setShader(null);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                for (int k = 0; k < pts.size(); k++) {
+                    int idx = idxs.get(k);
+                    float px = pts.get(k)[0], py = pts.get(k)[1];
+                    boolean active = selectedChart.equals(kind) && selected == idx;
+                    boolean dimmed = selectedChart.equals(kind) && selected >= 0 && !active;
+                    float rad = ui.dp(days <= 7 ? (active ? 5.5f : 4.0f) : (active ? 4.5f : 2.6f));
+                    float alphaMul = dimmed ? 0.35f : 1f;
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(withAlpha(0xff818cf8, (active ? 0.28f : 0.14f) * alphaMul));
+                    c.drawCircle(px, py, rad + ui.dp(4), p);
+                    p.setColor(withAlpha(0xff0c0e18, alphaMul));
+                    c.drawCircle(px, py, rad, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(ui.dp(2));
+                    p.setColor(withAlpha(0xff818cf8, alphaMul));
+                    c.drawCircle(px, py, rad, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                for (int i = 0; i < days; i++) {
+                    if (days == 7 || i % 5 == 0 || i == days - 1) {
+                        float x = left + (i + .5f) * slot;
+                        p.setColor(selectedChart.equals(kind) && selected == i ? 0xffe0e7ff : UI.MUTED);
+                        p.setTextAlign(Paint.Align.CENTER);
+                        c.drawText("" + data.get(i).date.getDayOfMonth(), x, bottom + ui.dp(16), p);
+                    }
+                }
+                return;
+            }
+
+            float barHalf = days <= 7 ? Math.min(ui.dp(14), slot * 0.28f) : Math.max(ui.dp(2.2f), slot * 0.31f);
+            float pillHalf = days <= 7 ? Math.min(ui.dp(8), slot * 0.24f) : Math.max(ui.dp(2.2f), slot * 0.28f);
+            float topR = ui.dp(days <= 7 ? 7 : 3);
             for (int i = 0; i < days; i++) {
                 Day d = data.get(i);
                 float x = left + (i + .5f) * slot;
                 double v = value(d);
+                boolean dimmed = selectedChart.equals(kind) && selected >= 0 && selected != i;
+                float alphaMul = dimmed ? 0.32f : 1f;
                 if (kind.equals("timing")) {
-                    int alpha = selectedChart.equals(kind) && selected >= 0 && selected != i ? 125 : 255;
                     for (Night n : d.nights) {
-                        p.setColor(UI.ACCENT);
-                        p.setAlpha(alpha);
-                        c.drawCircle(x, y(timing(n.start, d.date)), ui.dp(3), p);
-                        p.setColor(UI.MINT);
-                        p.setAlpha(alpha);
-                        c.save();
-                        float ey = y(timing(n.end, d.date));
-                        c.rotate(45, x, ey);
-                        float r = ui.dp(2.5f);
-                        c.drawRect(x - r, ey - r, x + r, ey + r, p);
-                        c.restore();
-                    }
-                    p.setAlpha(255);
-                } else if (Double.isFinite(v)) {
-                    if (kind.equals("rating")) {
-                        if (prevX >= 0) {
-                            p.setColor(UI.ACCENT);
-                            c.drawLine(prevX, prevY, x, y(v), p);
-                        }
-                        p.setColor(UI.ratingColor(v));
-                        if (selectedChart.equals(kind) && selected >= 0 && selected != i)
-                            p.setAlpha(125);
-                        c.drawCircle(x, y(v), ui.dp(3), p);
+                        float y1 = y(timing(n.start, d.date));
+                        float y2 = Math.max(y1 + ui.dp(8), y(timing(n.end, d.date)));
                         p.setAlpha(255);
-                        prevX = x;
-                        prevY = y(v);
+                        p.setShader(new LinearGradient(0, y1, 0, y2,
+                            new int[] {
+                                withAlpha(0xff7a6cff, 0.95f * alphaMul),
+                                withAlpha(0xff8b80ff, 0.72f * alphaMul),
+                                withAlpha(0xffffb347, 0.88f * alphaMul)
+                            },
+                            new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                        c.drawRoundRect(x - pillHalf, y1, x + pillHalf, y2, pillHalf, pillHalf, p);
+                        p.setShader(null);
+                    }
+                } else if (Double.isFinite(v)) {
+                    int[] pal = barPalette(d, v);
+                    if (v == 0) {
+                        p.setColor(withAlpha(pal[0], alphaMul));
+                        c.drawCircle(x, bottom, Math.min(ui.dp(3), slot * .32f), p);
                     } else {
-                        p.setColor(
-                            kind.equals("sounds") ? UI.countColor((int) v) : UI.durationColor(d.duration));
-                        if (selectedChart.equals(kind) && selected >= 0 && selected != i)
-                            p.setAlpha(125);
-                        if (v == 0)
-                            c.drawCircle(x, bottom, Math.min(ui.dp(3), slot * .35f), p);
-                        else
-                            c.drawRoundRect(
-                                x - slot * .32f, y(v), x + slot * .32f, bottom, ui.dp(2), ui.dp(2), p);
+                        float barTop = y(v);
+                        float h = Math.max(ui.dp(4), bottom - barTop);
+                        float r = Math.min(topR, h / 2f);
+                        Path barPath = new Path();
+                        barPath.addRoundRect(x - barHalf, barTop, x + barHalf, bottom,
+                            new float[] {r, r, r, r, 0, 0, 0, 0}, Path.Direction.CW);
+                        p.setAlpha(255);
+                        p.setShader(new LinearGradient(0, barTop, 0, bottom,
+                            new int[] {
+                                withAlpha(pal[0], 0.98f * alphaMul),
+                                withAlpha(pal[1], 0.72f * alphaMul),
+                                withAlpha(pal[1], 0.18f * alphaMul)
+                            },
+                            new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                        c.drawPath(barPath, p);
+                        p.setShader(null);
+                        p.setStrokeWidth(ui.dp(days <= 7 ? 1.2f : 0.8f));
+                        p.setColor(withAlpha(0xffffffff, 0.42f * alphaMul));
+                        c.drawLine(x - barHalf + r * 0.7f, barTop + ui.dp(0.8f),
+                            x + barHalf - r * 0.7f, barTop + ui.dp(0.8f), p);
                         p.setAlpha(255);
                     }
                 }
                 if (days == 7 || i % 5 == 0 || i == days - 1) {
-                    p.setColor(UI.MUTED);
+                    p.setColor(selectedChart.equals(kind) && selected == i ? 0xffe0e7ff : UI.MUTED);
                     p.setTextAlign(Paint.Align.CENTER);
                     c.drawText("" + d.date.getDayOfMonth(), x, bottom + ui.dp(16), p);
                 }
             }
             if (Double.isFinite(average))
-                reference(c, average, UI.MUTED, true);
-            if (kind.equals("timing") && a.prefs.getBoolean("goal", false)) {
-                reference(c, bedGoal, UI.ACCENT, false);
-                reference(c, wakeGoal, UI.MINT, false);
-            }
+                reference(c, average, 0x6be0e7ff, true);
             if (kind.equals("timing")) {
                 if (Double.isFinite(bedAverage))
-                    reference(c, bedAverage, UI.ACCENT, true);
+                    reference(c, bedAverage, 0xbfa5b4fc, true);
                 if (Double.isFinite(wakeAverage))
-                    reference(c, wakeAverage, UI.MINT, true);
+                    reference(c, wakeAverage, 0xbffcd34d, true);
             }
         }
         @Override

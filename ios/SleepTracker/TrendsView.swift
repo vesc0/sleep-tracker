@@ -151,8 +151,52 @@ struct TrendsView: View {
         .scrollBounceBehavior(.always, axes: .vertical)
     }
 
+    private static let emeraldTop = Color(red: 0.29, green: 0.87, blue: 0.50)
+    private static let emeraldBot = Color(red: 0.06, green: 0.73, blue: 0.51)
+    private static let amberTop = Color(red: 0.99, green: 0.83, blue: 0.30)
+    private static let amberBot = Color(red: 0.96, green: 0.62, blue: 0.04)
+    private static let roseTop = Color(red: 0.98, green: 0.44, blue: 0.52)
+    private static let roseBot = Color(red: 0.88, green: 0.11, blue: 0.28)
+    private static let ratingIndigo = Color(red: 0.51, green: 0.55, blue: 0.97)
+    private static let ratingDeep = Color(red: 0.39, green: 0.40, blue: 0.95)
+    private static let ratingLight = Color(red: 0.65, green: 0.71, blue: 0.99)
+    private static let bedPurple = Color(red: 0.48, green: 0.42, blue: 1.0)
+    private static let bedMid = Color(red: 0.55, green: 0.50, blue: 1.0)
+    private static let wakeAmber = Color(red: 1.0, green: 0.70, blue: 0.28)
+    private static let chartGrid = Color(red: 0.77, green: 0.80, blue: 1.0).opacity(0.08)
+    private static let avgLineColor = Color(red: 0.88, green: 0.91, blue: 1.0).opacity(0.42)
+
+    private func luminousBarGradient(top: Color, bottom: Color, opacity: Double) -> LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: top.opacity(0.98 * opacity), location: 0.0),
+                .init(color: bottom.opacity(0.72 * opacity), location: 0.55),
+                .init(color: bottom.opacity(0.18 * opacity), location: 1.0)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    private func durationGradient(for seconds: TimeInterval, opacity: Double) -> LinearGradient {
+        switch seconds / 3_600 {
+        case ..<6: luminousBarGradient(top: Self.roseTop, bottom: Self.roseBot, opacity: opacity)
+        case ..<7: luminousBarGradient(top: Self.amberTop, bottom: Self.amberBot, opacity: opacity)
+        default: luminousBarGradient(top: Self.emeraldTop, bottom: Self.emeraldBot, opacity: opacity)
+        }
+    }
+
+    private func soundGradient(for count: Double, opacity: Double) -> LinearGradient {
+        switch count {
+        case 0: luminousBarGradient(top: Self.emeraldTop, bottom: Self.emeraldBot, opacity: opacity)
+        case ...5: luminousBarGradient(top: Self.amberTop, bottom: Self.amberBot, opacity: opacity)
+        default: luminousBarGradient(top: Self.roseTop, bottom: Self.roseBot, opacity: opacity)
+        }
+    }
+
     private func durationCard(_ nights: [TrendNight], tracked: [TrendNight]) -> some View {
         let average = tracked.reduce(0) { $0 + $1.duration } / Double(tracked.count)
+        let cornerRadius: CGFloat = days <= 7 ? 7 : 3
 
         return trendCard("Sleep duration", help: "Total recorded time per night (excluding mic gaps). Dashed line = average.\n\nGreen: 7h+ · Yellow: 6–7h · Red: under 6h") {
             averageRow("Avg. · \(tracked.count)/\(days) nights") {
@@ -162,22 +206,28 @@ struct TrendsView: View {
             Chart {
                 ForEach(nights.indices, id: \.self) { index in
                     if nights[index].duration > 0 {
+                        let opacity = selection?.chart != .duration || selection?.day == index ? 1.0 : 0.32
                         nightBar(at: index, value: nights[index].duration / 3_600, axis: "Sleep duration in hours")
-                            .foregroundStyle(SleepDurationValue.color(for: nights[index].duration)
-                                .opacity(selection?.chart != .duration || selection?.day == index ? 1 : 0.45))
+                            .foregroundStyle(durationGradient(for: nights[index].duration, opacity: opacity))
+                            .clipShape(UnevenRoundedRectangle(
+                                topLeadingRadius: cornerRadius,
+                                bottomLeadingRadius: 0,
+                                bottomTrailingRadius: 0,
+                                topTrailingRadius: cornerRadius
+                            ))
                             .accessibilityLabel(nights[index].date.formatted(date: .abbreviated, time: .omitted))
                             .accessibilityValue(durationText(nights[index].duration))
                     }
                 }
                 RuleMark(y: .value("Average hours", average / 3_600))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .foregroundStyle(muted)
+                    .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
+                    .foregroundStyle(Self.avgLineColor)
                     .accessibilityHidden(true)
             }
             .chartYScale(domain: 0...max(1, (tracked.map(\.duration).max() ?? 0) / 3_600 * 1.1))
             .chartYAxis {
                 AxisMarks { value in
-                    AxisGridLine()
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Self.chartGrid)
                     if let hours = value.as(Double.self) {
                         AxisValueLabel { Text("\(hours, format: .number)h") }
                     }
@@ -194,6 +244,7 @@ struct TrendsView: View {
         let counts = nights.map { $0.episodeCount(for: sound) }
         let analyzed = counts.compactMap { $0 }
         let maximum = max(1, analyzed.max() ?? 0)
+        let cornerRadius: CGFloat = days <= 7 ? 7 : 3
 
         return trendCard("Nighttime sounds", help: "Detected episodes per analyzed night (dismissed episodes excluded). Dashed line = average.\n\nGreen: 0 · Yellow: 1–5 · Red: 6+", headerAction: {
             Menu {
@@ -222,28 +273,38 @@ struct TrendsView: View {
                 Chart {
                     ForEach(nights.indices, id: \.self) { index in
                         if let count = counts[index] {
-                            let color = SoundCountValue.color(for: Double(count))
-                                .opacity(selection?.chart != .sounds || selection?.day == index ? 1 : 0.45)
+                            let opacity = selection?.chart != .sounds || selection?.day == index ? 1.0 : 0.32
                             if count > 0 {
                                 nightBar(at: index, value: Double(count), axis: "Episodes")
-                                    .foregroundStyle(color)
+                                    .foregroundStyle(soundGradient(for: Double(count), opacity: opacity))
+                                    .clipShape(UnevenRoundedRectangle(
+                                        topLeadingRadius: cornerRadius,
+                                        bottomLeadingRadius: 0,
+                                        bottomTrailingRadius: 0,
+                                        topTrailingRadius: cornerRadius
+                                    ))
                                     .accessibilityLabel(nights[index].date.formatted(date: .abbreviated, time: .omitted))
                                     .accessibilityValue(String(count))
                             } else {
                                 PointMark(x: .value("Night", Double(index)), y: .value("Episodes", 0.0))
-                                    .foregroundStyle(color)
+                                    .foregroundStyle(Self.emeraldTop.opacity(opacity))
                                     .accessibilityLabel(nights[index].date.formatted(date: .abbreviated, time: .omitted))
                                     .accessibilityValue("0 episodes")
                             }
                         }
                     }
                     RuleMark(y: .value("Average episodes per night", average))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                        .foregroundStyle(muted)
+                        .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
+                        .foregroundStyle(Self.avgLineColor)
                         .accessibilityHidden(true)
                 }
                 .chartYScale(domain: 0...Double(maximum) * 1.1)
-                .chartYAxis { AxisMarks(values: .stride(by: max(1, ceil(Double(maximum) / 4)))) }
+                .chartYAxis {
+                    AxisMarks(values: .stride(by: max(1, ceil(Double(maximum) / 4)))) {
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Self.chartGrid)
+                        AxisValueLabel()
+                    }
+                }
                 .modifier(NightChartAxis(nights: nights) { toggleSelection(.sounds, day: $0) })
                 if let selection, selection.chart == .sounds, nights.indices.contains(selection.day) {
                     sessionLinks(for: nights[selection.day])
@@ -257,34 +318,49 @@ struct TrendsView: View {
 
     private func restedCard(_ nights: [TrendNight]) -> some View {
         let ratings = nights.compactMap(\.restedRating)
-        return trendCard("Rested rating", help: "Your morning check-in ratings (1–5). Only rated nights count toward the average.\n\nGreen: 4–5 · Yellow: 3 · Red: 1–2") {
+        let ratedPoints: [(index: Int, rating: Double)] = nights.indices.compactMap { i in
+            nights[i].restedRating.map { (i, $0) }
+        }
+        return trendCard("Rested rating", help: "Your morning check-in ratings (1–5). Dashed line = average of rated nights.") {
             if ratings.isEmpty {
                 Text("Add a sleep rating to chart how rested you feel.")
                     .font(.subheadline).foregroundStyle(muted)
             } else {
                 let average = ratings.reduce(0, +) / Double(ratings.count)
                 averageRow("Avg. · \(ratings.count) rated \(ratings.count == 1 ? "night" : "nights")") {
-                    RestedScore(value: average, showDecimal: true, valueFont: .title, showScale: false)
+                    Text(average, format: .number.precision(.fractionLength(1)))
+                        .font(.title.bold())
+                        .monospacedDigit()
+                        .foregroundStyle(Self.ratingIndigo)
                 }
                 Chart {
-                    ForEach(nights.indices, id: \.self) { index in
-                        if let rating = nights[index].restedRating {
-                            LineMark(x: .value("Night", Double(index)), y: .value("Rested rating", rating))
-                                .foregroundStyle(accent.opacity(0.6))
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    ForEach(nights.indices, id: \.self) { index in
-                        if let rating = nights[index].restedRating {
-                            PointMark(x: .value("Night", Double(index)), y: .value("Rested rating", rating))
-                                .foregroundStyle(RestedScore.color(for: rating)
-                                    .opacity(selection?.chart != .rested || selection?.day == index ? 1 : 0.45))
-                                .accessibilityLabel(nights[index].date.formatted(date: .abbreviated, time: .omitted))
-                        }
+                    RuleMark(y: .value("Average rating", average))
+                        .lineStyle(StrokeStyle(lineWidth: 1.1, dash: [4, 4]))
+                        .foregroundStyle(Self.avgLineColor.opacity(0.85))
+                        .accessibilityHidden(true)
+                    ForEach(ratedPoints, id: \.index) { pt in
+                        PointMark(x: .value("Night", Double(pt.index)), y: .value("Rested rating", pt.rating))
+                            .foregroundStyle(.clear)
+                            .accessibilityLabel(nights[pt.index].date.formatted(date: .abbreviated, time: .omitted))
+                            .accessibilityValue(pt.rating.formatted(.number.precision(.fractionLength(0...1))))
                     }
                 }
                 .chartYScale(domain: 0.5...5.5)
-                .chartYAxis { AxisMarks(values: [1, 2, 3, 4, 5]) }
+                .chartYAxis {
+                    AxisMarks(values: [1, 3, 5]) {
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Self.chartGrid)
+                        AxisValueLabel()
+                    }
+                }
+                .chartOverlay { proxy in
+                    RestedSplineOverlay(
+                        proxy: proxy,
+                        points: ratedPoints,
+                        selectedDay: selection?.chart == .rested ? selection?.day : nil,
+                        isWeek: days <= 7
+                    )
+                    .allowsHitTesting(false)
+                }
                 .modifier(NightChartAxis(nights: nights) { toggleSelection(.rested, day: $0) })
                 if let selection, selection.chart == .rested, nights.indices.contains(selection.day) {
                     sessionLinks(for: nights[selection.day])
@@ -311,8 +387,8 @@ struct TrendsView: View {
         let wakeOffset = (sleepSchedule.wakeMinutes - sleepSchedule.bedtimeMinutes + 1440) % 1440
         let wakeGoalHour = goal + Double(wakeOffset == 0 ? 1440 : wakeOffset) / 60
         let bounds = starts + ends + (sleepSchedule.enabled ? [goal, wakeGoalHour] : [])
-        let lower = floor((bounds.min() ?? 20) / 2) * 2 - 0.5
-        let upper = ceil((bounds.max() ?? 32) / 2) * 2 + 0.5
+        let lower = floor((bounds.min() ?? 21) / 2) * 2 - 0.5
+        let upper = ceil((bounds.max() ?? 33) / 2) * 2 + 0.5
 
         let bedtimes = nights.compactMap { $0.sessions.map(\.startedAt).min() }
         let wakeTimes = nights.compactMap { night -> Double? in
@@ -323,84 +399,121 @@ struct TrendsView: View {
 
         let averageBedtime = bedtimes.map { timingHour($0, relativeTo: $0) }.mean.map { ($0 * 60).rounded() / 60 }
         let averageWakeUp = wakeTimes.mean.map { ($0 * 60).rounded() / 60 }
-        let guideMinute: Int? = if !sleepSchedule.enabled, let averageBedtime, let averageWakeUp {
-            Int(((averageBedtime + averageWakeUp) / 2).rounded()) * 60
-        } else { nil }
-        let goalStroke = StrokeStyle(lineWidth: 1)
-        let averageStroke = StrokeStyle(lineWidth: 1.5, dash: [4, 4])
 
-        let bedtimeMinutes = [averageBedtime, sleepSchedule.enabled ? goal : nil]
-            .compactMap { $0 }.map { Int(($0 * 60).rounded()) }
-        let wakeMinutes = [averageWakeUp, sleepSchedule.enabled ? wakeGoalHour : nil]
-            .compactMap { $0 }.map { Int(($0 * 60).rounded()) }
-        let axisMinutes = Set(bedtimeMinutes + wakeMinutes + [guideMinute].compactMap { $0 })
-        let timeLabels = axisMinutes.sorted(by: >).compactMap { minute -> TimingAxisLabel? in
-            guard let time = localCalendar.clockTime(minutes: minute % 1440) else { return nil }
-            let isBedtime = bedtimeMinutes.contains(minute)
-            let isWakeUp = wakeMinutes.contains(minute)
-            let isGuide = !isBedtime && !isWakeUp
-            let color = isBedtime == isWakeUp ? muted : (isBedtime ? accent : Color.mint)
-            return TimingAxisLabel(minute: minute, time: time, color: color, isGuide: isGuide)
+        let span = max(2, upper - lower)
+        let hourStep: Double = [2, 3, 4, 6].first { span / Double($0) <= 5 } ?? 6
+        let firstTick = ceil(lower / hourStep) * hourStep
+        var tickHours: [Double] = []
+        var h = firstTick
+        while h <= upper + 0.01 {
+            tickHours.append(h)
+            h += hourStep
         }
 
-        return trendCard("Bedtime consistency", help: "Circles mark when recording started and diamonds mark when it ended. Dashed lines = averages; solid lines = your goals (when enabled in Settings).") {
+        let pillHalfWidth: Double = days <= 7 ? 0.24 : 0.28
+        let capsuleGrad = LinearGradient(
+            stops: [
+                .init(color: Self.bedPurple.opacity(0.95), location: 0.0),
+                .init(color: Self.bedMid.opacity(0.72), location: 0.55),
+                .init(color: Self.wakeAmber.opacity(0.88), location: 1.0)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        let goalBandGrad = LinearGradient(
+            stops: [
+                .init(color: Self.bedPurple.opacity(0.11), location: 0.0),
+                .init(color: Self.bedMid.opacity(0.05), location: 0.5),
+                .init(color: Self.wakeAmber.opacity(0.11), location: 1.0)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+
+        return trendCard("Bedtime consistency", help: "Each capsule spans your bedtime (purple) to wake-up (amber). Dashed lines = typical bedtime and wake-up; shaded band = your goal window (when enabled in Settings).") {
             if sessions.isEmpty {
                 Text("Record a session to see start and end times.")
                     .font(.subheadline).foregroundStyle(muted)
             } else {
-                let bedtime = timingAverage("Bedtime", symbol: "circle.fill", color: accent,
-                                            hours: averageBedtime)
-                let wakeUp = timingAverage("Wake-up", symbol: "diamond.fill", color: .mint, hours: averageWakeUp)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        Text("Avg.").foregroundStyle(muted)
-                        bedtime
-                        wakeUp
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Avg.").foregroundStyle(muted)
-                        bedtime
-                        wakeUp
-                    }
+                HStack(spacing: 18) {
+                    timingStat(title: "Typical bedtime", dot: Self.bedPurple, valueColor: Self.ratingLight, hours: averageBedtime)
+                    Rectangle()
+                        .fill(Color.white.opacity(0.12))
+                        .frame(width: 1, height: 30)
+                    timingStat(title: "Typical wake-up", dot: Self.wakeAmber, valueColor: Self.amberTop, hours: averageWakeUp)
+                    Spacer(minLength: 0)
                 }
-                .font(.subheadline)
+
                 Chart {
                     if sleepSchedule.enabled {
-                        RuleMark(y: .value("Bedtime goal", goal))
-                            .lineStyle(goalStroke)
-                            .foregroundStyle(accent.opacity(0.55))
-                        RuleMark(y: .value("Wake-up goal", wakeGoalHour))
-                            .lineStyle(goalStroke)
-                            .foregroundStyle(Color.mint.opacity(0.55))
+                        RectangleMark(
+                            xStart: .value("Night", -0.5),
+                            xEnd: .value("Night", Double(nights.count) - 0.5),
+                            yStart: .value("Goal end", -wakeGoalHour),
+                            yEnd: .value("Goal start", -goal)
+                        )
+                        .foregroundStyle(goalBandGrad)
+                        .accessibilityHidden(true)
+
+                        RuleMark(y: .value("Bedtime goal", -goal))
+                            .lineStyle(StrokeStyle(lineWidth: 0.9))
+                            .foregroundStyle(Self.bedPurple.opacity(0.32))
+                            .accessibilityHidden(true)
+
+                        RuleMark(y: .value("Wake-up goal", -wakeGoalHour))
+                            .lineStyle(StrokeStyle(lineWidth: 0.9))
+                            .foregroundStyle(Self.wakeAmber.opacity(0.32))
+                            .accessibilityHidden(true)
                     }
+
+                    ForEach(nights.indices, id: \.self) { index in
+                        let opacity = selection?.chart != .timing || selection?.day == index ? 1.0 : 0.30
+                        ForEach(nights[index].sessions) { session in
+                            let startH = timingHour(session.startedAt, relativeTo: session.startedAt)
+                            let endH = max(startH + 0.35, timingHour(session.endedAt, relativeTo: session.startedAt))
+                            RectangleMark(
+                                xStart: .value("Night", Double(index) - pillHalfWidth),
+                                xEnd: .value("Night", Double(index) + pillHalfWidth),
+                                yStart: .value("Wake-up", -endH),
+                                yEnd: .value("Bedtime", -startH)
+                            )
+                            .foregroundStyle(capsuleGrad)
+                            .opacity(opacity)
+                            .clipShape(Capsule())
+                            .accessibilityLabel(nights[index].date.formatted(date: .abbreviated, time: .omitted))
+                            .accessibilityValue("\(session.startedAt.formatted(date: .omitted, time: .shortened)) to \(session.endedAt.formatted(date: .omitted, time: .shortened))")
+                        }
+                    }
+
                     if let averageBedtime {
-                        RuleMark(y: .value("Average bedtime", averageBedtime))
-                            .lineStyle(averageStroke)
-                            .foregroundStyle(accent)
+                        RuleMark(y: .value("Typical bedtime", -averageBedtime))
+                            .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                            .foregroundStyle(Self.ratingLight.opacity(0.75))
+                            .accessibilityHidden(true)
                     }
                     if let averageWakeUp {
-                        RuleMark(y: .value("Average wake-up", averageWakeUp))
-                            .lineStyle(averageStroke)
-                            .foregroundStyle(Color.mint)
+                        RuleMark(y: .value("Typical wake-up", -averageWakeUp))
+                            .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                            .foregroundStyle(Self.amberTop.opacity(0.75))
+                            .accessibilityHidden(true)
                     }
-                    ForEach(nights.indices, id: \.self) { index in
-                        let opacity = selection?.chart != .timing || selection?.day == index ? 1.0 : 0.45
-                        ForEach(nights[index].sessions) { session in
-                            PointMark(x: .value("Night", Double(index)),
-                                      y: .value("Bedtime", timingHour(session.startedAt, relativeTo: session.startedAt)))
-                                .foregroundStyle(accent.opacity(opacity))
-                                .accessibilityValue(session.startedAt.formatted(date: .omitted, time: .shortened))
-                            PointMark(x: .value("Night", Double(index)),
-                                      y: .value("Wake-up", timingHour(session.endedAt, relativeTo: session.startedAt)))
-                                .symbol(.diamond)
-                                .foregroundStyle(Color.mint.opacity(opacity))
-                                .accessibilityValue(session.endedAt.formatted(date: .omitted, time: .shortened))
+                }
+                .chartYScale(domain: -upper ... -lower)
+                .chartYAxis {
+                    AxisMarks(position: .trailing, values: tickHours.map { -$0 }) { tick in
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Self.chartGrid)
+                        if let negHour = tick.as(Double.self),
+                           let time = localCalendar.clockTime(minutes: (Int((-negHour * 60).rounded()) % 1440 + 1440) % 1440) {
+                            AxisValueLabel {
+                                Text(time, style: .time)
+                                    .font(.caption2)
+                                    .monospacedDigit()
+                            }
                         }
                     }
                 }
-                .chartYScale(domain: lower...upper)
-                .modifier(TimingAxis(labels: timeLabels))
                 .modifier(NightChartAxis(nights: nights) { toggleSelection(.timing, day: $0) })
+
                 if let selection, selection.chart == .timing, nights.indices.contains(selection.day) {
                     sessionLinks(for: nights[selection.day])
                 }
@@ -408,11 +521,19 @@ struct TrendsView: View {
         }
     }
 
-    private func timingAverage(_ label: String, symbol: String, color: Color, hours: Double?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Label(label, systemImage: symbol).foregroundStyle(color)
-            if let hours, let time = localCalendar.clockTime(minutes: Int((hours * 60).rounded()) % 1440) {
-                Text(time, style: .time).fontWeight(.semibold).monospacedDigit()
+    private func timingStat(title: String, dot: Color, valueColor: Color, hours: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Circle().fill(dot).frame(width: 7, height: 7)
+                Text(title).font(.caption).foregroundStyle(muted)
+            }
+            if let hours, let time = localCalendar.clockTime(minutes: (Int((hours * 60).rounded()) % 1440 + 1440) % 1440) {
+                Text(time, style: .time)
+                    .font(.title3.bold())
+                    .monospacedDigit()
+                    .foregroundStyle(valueColor)
+            } else {
+                Text("—").font(.title3.bold()).foregroundStyle(muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -646,91 +767,134 @@ private struct TrendInfoButton: View {
     }
 }
 
-private struct TimingAxisLabel: Identifiable {
-    let minute: Int
-    let time: Date
-    let color: Color
-    let isGuide: Bool
+private struct RestedSplineOverlay: View {
+    let proxy: ChartProxy
+    let points: [(index: Int, rating: Double)]
+    let selectedDay: Int?
+    let isWeek: Bool
 
-    var id: Int { minute }
-    var hour: Double { Double(minute) / 60 }
-}
+    private static let indigo = Color(red: 0.51, green: 0.55, blue: 0.97)
+    private static let deep = Color(red: 0.39, green: 0.40, blue: 0.95)
+    private static let light = Color(red: 0.65, green: 0.71, blue: 0.99)
+    private static let dotCenter = Color(red: 0.05, green: 0.055, blue: 0.095)
 
-private struct TimingAxis: ViewModifier {
-    let labels: [TimingAxisLabel]
-    @ScaledMetric(relativeTo: .caption2) private var rowHeight: CGFloat = 16
+    var body: some View {
+        GeometryReader { area in
+            if let anchor = proxy.plotFrame {
+                let plot = area[anchor]
+                let coords: [(index: Int, pt: CGPoint)] = points.compactMap { item in
+                    guard let px = proxy.position(forX: Double(item.index)),
+                          let py = proxy.position(forY: item.rating) else { return nil }
+                    return (item.index, CGPoint(x: plot.minX + px, y: plot.minY + py))
+                }
+                if !coords.isEmpty {
+                    let ext: CGFloat = isWeek ? 20 : 12
+                    let firstPt = coords.first!.pt
+                    let lastPt = coords.last!.pt
+                    let spanX0 = max(plot.minX, firstPt.x - ext)
+                    let spanX1 = min(plot.maxX, lastPt.x + ext)
+                    let linePath = splinePath(coords.map(\.pt))
 
-    func body(content: Content) -> some View {
-        content
-            .chartYAxis {
-                // Reserve the width of the localized times on the trailing axis.
-                AxisMarks(position: .trailing, values: labels.map(\.hour)) { tick in
-                    if let hour = tick.as(Double.self), let label = labels.first(where: { $0.hour == hour }) {
-                        AxisValueLabel(anchor: .leading, collisionResolution: .disabled, horizontalSpacing: 8) {
-                            Text(label.time, style: .time).font(.caption2).monospacedDigit().hidden()
+                    ZStack {
+                        if coords.count > 1 {
+                            let areaPath = featheredAreaPath(coords.map(\.pt), spanX0: spanX0, spanX1: spanX1, baselineY: plot.maxY)
+                            areaPath
+                                .fill(
+                                    LinearGradient(
+                                        stops: [
+                                            .init(color: Self.indigo.opacity(0.34), location: 0.0),
+                                            .init(color: Self.deep.opacity(0.08), location: 0.75),
+                                            .init(color: Self.deep.opacity(0.0), location: 1.0)
+                                        ],
+                                        startPoint: UnitPoint(x: 0.5, y: plot.minY / max(1, area.size.height)),
+                                        endPoint: UnitPoint(x: 0.5, y: plot.maxY / max(1, area.size.height))
+                                    )
+                                )
+                                .mask {
+                                    Rectangle()
+                                        .fill(
+                                            LinearGradient(
+                                                stops: [
+                                                    .init(color: .clear, location: 0.0),
+                                                    .init(color: .white, location: 0.14),
+                                                    .init(color: .white, location: 0.86),
+                                                    .init(color: .clear, location: 1.0)
+                                                ],
+                                                startPoint: .leading,
+                                                endPoint: .trailing
+                                            )
+                                        )
+                                        .frame(width: max(1, spanX1 - spanX0), height: plot.height)
+                                        .position(x: (spanX0 + spanX1) / 2, y: plot.midY)
+                                }
+
+                            linePath
+                                .stroke(
+                                    LinearGradient(
+                                        stops: [
+                                            .init(color: Self.deep.opacity(0.72), location: 0.0),
+                                            .init(color: Self.indigo, location: 0.18),
+                                            .init(color: Self.light, location: 0.82),
+                                            .init(color: Self.indigo.opacity(0.72), location: 1.0)
+                                        ],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    ),
+                                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+                                )
+                                .shadow(color: Self.indigo.opacity(0.42), radius: 4, y: 1)
+                        }
+
+                        ForEach(coords, id: \.index) { item in
+                            let active = selectedDay == item.index
+                            let dimmed = selectedDay != nil && !active
+                            let radius: CGFloat = isWeek ? (active ? 6.0 : 4.6) : (active ? 5.0 : 3.6)
+                            let ringWidth: CGFloat = isWeek ? 2.1 : 1.8
+                            ZStack {
+                                Circle()
+                                    .fill(Self.indigo.opacity(active ? 0.30 : 0.16))
+                                    .frame(width: (radius + 4) * 2, height: (radius + 4) * 2)
+                                Circle()
+                                    .fill(Self.dotCenter)
+                                    .overlay(Circle().stroke(Self.indigo, lineWidth: ringWidth))
+                                    .frame(width: radius * 2, height: radius * 2)
+                            }
+                            .opacity(dimmed ? 0.35 : 1)
+                            .position(item.pt)
                         }
                     }
                 }
             }
-            .chartBackground { proxy in
-                GeometryReader { area in
-                    if let anchor = proxy.plotFrame {
-                        let plot = area[anchor]
-                        let candidates = labels.compactMap { label in
-                            proxy.position(forY: label.hour).map { (label: label, y: plot.minY + $0) }
-                        }
-                        let averages = candidates.filter { !$0.label.isGuide }
-                        let rows = candidates.filter { row in
-                            guard row.label.isGuide else { return true }
-                            guard let top = averages.first, let bottom = averages.last else { return false }
-                            return row.y >= max(top.y, plot.minY + rowHeight / 2) + rowHeight
-                                && row.y <= min(bottom.y, plot.maxY - rowHeight / 2) - rowHeight
-                        }
-                        let centers = Self.labelCenters(rows.map(\.y), in: plot, rowHeight: rowHeight)
-                        ForEach(rows.indices, id: \.self) { index in
-                            let row = rows[index]
-                            let center = centers[index]
-                            if row.label.isGuide {
-                                Path { path in
-                                    path.move(to: CGPoint(x: plot.minX, y: row.y))
-                                    path.addLine(to: CGPoint(x: plot.maxX, y: row.y))
-                                }
-                                .stroke(Color.gray.opacity(0.3), lineWidth: 0.75)
-                            }
-                            if abs(center - row.y) > 1 {
-                                Path { path in
-                                    path.move(to: CGPoint(x: plot.maxX, y: row.y))
-                                    path.addLine(to: CGPoint(x: plot.maxX + 6, y: center))
-                                }
-                                .stroke(row.label.color.opacity(0.65), lineWidth: 1)
-                            }
-                            Text(row.label.time, style: .time)
-                                .font(.caption2).monospacedDigit().foregroundStyle(row.label.color)
-                                .fixedSize()
-                                .frame(height: rowHeight)
-                                .offset(x: plot.maxX + 8, y: center - rowHeight / 2)
-                        }
-                    }
-                }
-                .allowsHitTesting(false)
-            }
+        }
     }
 
-    // Positions arrive from top to bottom. Move labels only when they collide or reach an edge.
-    static func labelCenters(_ positions: [CGFloat], in plot: CGRect, rowHeight: CGFloat) -> [CGFloat] {
-        guard !positions.isEmpty else { return [] }
-        var centers = positions
-        var next = plot.minY + rowHeight / 2
-        for i in centers.indices {
-            centers[i] = max(centers[i], next)
-            next = centers[i] + rowHeight
+    private func splinePath(_ pts: [CGPoint]) -> Path {
+        var path = Path()
+        guard let first = pts.first else { return path }
+        path.move(to: first)
+        for i in 0..<(pts.count - 1) {
+            let p0 = pts[i], p1 = pts[i + 1]
+            let midX = (p0.x + p1.x) / 2
+            path.addCurve(to: p1, control1: CGPoint(x: midX, y: p0.y), control2: CGPoint(x: midX, y: p1.y))
         }
-        next = plot.maxY - rowHeight / 2
-        for i in centers.indices.reversed() {
-            centers[i] = min(centers[i], next)
-            next = centers[i] - rowHeight
+        return path
+    }
+
+    private func featheredAreaPath(_ pts: [CGPoint], spanX0: CGFloat, spanX1: CGFloat, baselineY: CGFloat) -> Path {
+        var path = Path()
+        guard let first = pts.first, let last = pts.last else { return path }
+        path.move(to: CGPoint(x: spanX0, y: first.y))
+        path.addLine(to: first)
+        for i in 0..<(pts.count - 1) {
+            let p0 = pts[i], p1 = pts[i + 1]
+            let midX = (p0.x + p1.x) / 2
+            path.addCurve(to: p1, control1: CGPoint(x: midX, y: p0.y), control2: CGPoint(x: midX, y: p1.y))
         }
-        return centers
+        path.addLine(to: CGPoint(x: spanX1, y: last.y))
+        path.addLine(to: CGPoint(x: spanX1, y: baselineY))
+        path.addLine(to: CGPoint(x: spanX0, y: baselineY))
+        path.closeSubpath()
+        return path
     }
 }
 
