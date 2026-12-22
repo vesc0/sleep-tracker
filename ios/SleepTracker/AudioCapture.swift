@@ -28,16 +28,45 @@ enum CaptureError: LocalizedError {
 }
 
 private final class NightSoundObserver: NSObject, SNResultsObserving {
+    private static let speechIdentifiers = ["speech", "whispering", "babble", "chatter", "humming"]
+    private static let ambientIdentifiers: Set<String> = ["silence", "breathing"]
+    private static let defaultConfidence = 0.55
+    private static let speechSumConfidence = 0.35
+    private static let speechPeakConfidence = 0.20
+
     private let lock = NSLock()
     private var detected: [SoundWindow] = []
     private var failure: Error?
 
     func request(_ request: SNRequest, didProduce result: SNResult) {
-        guard let result = result as? SNClassificationResult, let classification = result.classifications.first,
-              classification.confidence >= 0.55,
-              let sound = NightSound(rawValue: classification.identifier) else { return }
+        guard let result = result as? SNClassificationResult,
+              let top = result.classifications.first,
+              let sound = Self.classify(result, top: top) else { return }
         let range = result.timeRange
         lock.withLock { detected.append(.init(sound: sound, start: range.start.seconds, end: range.end.seconds)) }
+    }
+
+    private static func classify(_ result: SNClassificationResult, top: SNClassification) -> NightSound? {
+        if top.confidence >= defaultConfidence,
+           let sound = NightSound(rawValue: top.identifier),
+           sound != .speech {
+            return sound
+        }
+        // Combine speech and softer vocalization classes so quiet sleep talking or mumbling isn't split across labels.
+        var speechSum = 0.0
+        var speechPeak = 0.0
+        for id in speechIdentifiers {
+            let confidence = result.classification(forIdentifier: id)?.confidence ?? 0
+            speechSum += confidence
+            speechPeak = max(speechPeak, confidence)
+        }
+        guard speechSum >= speechSumConfidence, speechPeak >= speechPeakConfidence else { return nil }
+        if !speechIdentifiers.contains(top.identifier),
+           !ambientIdentifiers.contains(top.identifier),
+           top.confidence > speechSum {
+            return nil
+        }
+        return .speech
     }
 
     func request(_ request: SNRequest, didFailWithError error: Error) {
@@ -314,6 +343,8 @@ enum NightAnalysis {
     ) async throws {
         guard let pending = original.pendingClips, !pending.isEmpty else { return }
         let request = try SNClassifySoundRequest(classifierIdentifier: .version1)
+        // Shorter windows keep brief sleep talking and mumbling from being diluted by silence.
+        request.windowDuration = CMTime(seconds: 1.5, preferredTimescale: 600)
         guard Set(NightSound.allCases.map(\.rawValue)).isSubset(of: Set(request.knownClassifications)) else {
             throw CaptureError.classifierUnavailable
         }
