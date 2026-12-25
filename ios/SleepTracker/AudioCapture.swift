@@ -335,68 +335,85 @@ final class AudioCapture: @unchecked Sendable {
 }
 
 
+private final class AnalysisRequestBox: @unchecked Sendable {
+    let request: SNClassifySoundRequest
+    init(_ request: SNClassifySoundRequest) { self.request = request }
+}
+
+private struct NoiseFloor {
+    static let minimumSegments = 20
+    private static let percentile = 0.15
+    private static let powerFactor = 2.0
+    private static let peakFactor = 1.6
+    private static let minPower = 1e-7
+    private static let minPeak = 0.0015
+
+    let powerThreshold: Double
+    let peakThreshold: Double
+    let levelsByStart: [Date: RecordingLevel]
+
+    init?(levels: [RecordingLevel]?) {
+        guard let levels, levels.count >= Self.minimumSegments else { return nil }
+        let sortedPower = levels.map(\.power).sorted()
+        let sortedPeak = levels.map(\.peak).sorted()
+        let index = Int(Double(levels.count - 1) * Self.percentile)
+        powerThreshold = max(sortedPower[index] * Self.powerFactor, Self.minPower)
+        peakThreshold = max(sortedPeak[index] * Self.peakFactor, Self.minPeak)
+        var map: [Date: RecordingLevel] = [:]
+        map.reserveCapacity(levels.count)
+        for level in levels { map[level.start] = level }
+        levelsByStart = map
+    }
+
+    func isQuiet(_ clip: SoundClip) -> Bool {
+        guard let level = levelsByStart[clip.startedAt],
+              level.power.isFinite, level.peak.isFinite,
+              level.power >= 0, level.peak >= 0 else { return false }
+        return level.power <= powerThreshold && level.peak <= peakThreshold
+    }
+}
+
 enum NightAnalysis {
+    private static func makeRequest() throws -> SNClassifySoundRequest {
+        let request = try SNClassifySoundRequest(classifierIdentifier: .version1)
+        // Shorter windows keep brief sleep talking and mumbling from being diluted by silence.
+        request.windowDuration = CMTime(seconds: 1.5, preferredTimescale: 600)
+        return request
+    }
+
     static func run(
         _ original: Night, archive: NightArchive,
         didProgress: @Sendable (Double) async -> Void,
         didSave: @Sendable (Night) async -> Void
     ) async throws {
         guard let pending = original.pendingClips, !pending.isEmpty else { return }
-        let request = try SNClassifySoundRequest(classifierIdentifier: .version1)
-        // Shorter windows keep brief sleep talking and mumbling from being diluted by silence.
-        request.windowDuration = CMTime(seconds: 1.5, preferredTimescale: 600)
-        guard Set(NightSound.allCases.map(\.rawValue)).isSubset(of: Set(request.knownClassifications)) else {
+        let initialRequest = try makeRequest()
+        guard Set(NightSound.allCases.map(\.rawValue)).isSubset(of: Set(initialRequest.knownClassifications)) else {
             throw CaptureError.classifierUnavailable
         }
 
         let enabled = Set(original.options?.sounds ?? NightSound.allCases)
+        let noiseFloor = NoiseFloor(levels: original.levels)
+        let maxConcurrency = min(4, max(1, ProcessInfo.processInfo.activeProcessorCount))
         var night = original
         var completed = Set<UUID>()
         var discarded: [SoundClip] = []
+        var analyzedSinceCheckpoint = 0
         var firstError: Error?
         let logger = Logger(subsystem: "com.vesco.sleeptracker", category: "analysis")
         var consecutiveFailures = 0
         var remaining = pending.reduce(0) { $0 + $1.duration }
         var lastPercent = Int((original.analysisProgress * 100).rounded())
 
-        for clip in pending {
-            if Task.isCancelled { break }
-            do {
-                let sounds = try detectSounds(at: archive.clipURL(clip, in: night), request: request)
-                    .filter { enabled.contains($0.sound) }
-                if sounds.isEmpty {
-                    discarded.append(clip)
-                } else {
-                    // Several distinct sounds can occur in a single recording segment.
-                    var labeledClip = clip
-                    labeledClip.windows = sounds
-                    labeledClip.sounds = NightSound.allCases.filter { label in sounds.contains { $0.sound == label } }
-                    night.clips.append(labeledClip)
-                }
-                completed.insert(clip.id)
-                consecutiveFailures = 0
-                remaining -= clip.duration
-                // Publish whole-percent changes without adding disk checkpoints.
-                if original.duration > 0 {
-                    let progress = min(0.99, max(0, 1 - remaining / original.duration))
-                    let percent = Int((progress * 100).rounded())
-                    if percent != lastPercent {
-                        lastPercent = percent
-                        await didProgress(progress)
-                    }
-                }
-            } catch {
-                firstError = firstError ?? error
-                consecutiveFailures += 1
-                // Leave failed clips pending for retry. Stop this pass after repeated errors.
-                if consecutiveFailures == 3 { break }
-            }
-            if completed.count >= 16 {
-                try await checkpoint()
+        func publishProgress() async {
+            guard original.duration > 0 else { return }
+            let progress = min(0.99, max(0, 1 - remaining / original.duration))
+            let percent = Int((progress * 100).rounded())
+            if percent != lastPercent {
+                lastPercent = percent
+                await didProgress(progress)
             }
         }
-        try await checkpoint()
-        if let firstError, !Task.isCancelled { throw CaptureError.analyzeClip(firstError) }
 
         func checkpoint() async throws {
             guard !completed.isEmpty else { return }
@@ -411,8 +428,90 @@ enum NightAnalysis {
             }
             completed.removeAll()
             discarded.removeAll()
+            analyzedSinceCheckpoint = 0
             await didSave(night)
         }
+
+        func recordResult(_ clip: SoundClip, result: Result<[SoundWindow], Error>) async throws {
+            switch result {
+            case .success(let detected):
+                let sounds = detected.filter { enabled.contains($0.sound) }
+                if sounds.isEmpty {
+                    discarded.append(clip)
+                } else {
+                    // Several distinct sounds can occur in a single recording segment.
+                    var labeledClip = clip
+                    labeledClip.windows = sounds
+                    labeledClip.sounds = NightSound.allCases.filter { label in sounds.contains { $0.sound == label } }
+                    night.clips.append(labeledClip)
+                }
+                completed.insert(clip.id)
+                analyzedSinceCheckpoint += 1
+                consecutiveFailures = 0
+                remaining -= clip.duration
+                await publishProgress()
+            case .failure(let error):
+                firstError = firstError ?? error
+                consecutiveFailures += 1
+            }
+            if analyzedSinceCheckpoint >= 64 || completed.count >= 256 {
+                try await checkpoint()
+            }
+        }
+
+        var requestPool = [AnalysisRequestBox(initialRequest)]
+        var inFlight = 0
+        var stopLaunching = false
+
+        try await withThrowingTaskGroup(of: (SoundClip, AnalysisRequestBox, Result<[SoundWindow], Error>).self) { group in
+            for clip in pending {
+                if Task.isCancelled || stopLaunching { break }
+                if noiseFloor?.isQuiet(clip) == true {
+                    discarded.append(clip)
+                    completed.insert(clip.id)
+                    remaining -= clip.duration
+                    await publishProgress()
+                    if completed.count >= 256 {
+                        try await checkpoint()
+                    }
+                    continue
+                }
+
+                let box: AnalysisRequestBox
+                if let reusable = requestPool.popLast() {
+                    box = reusable
+                } else if inFlight < maxConcurrency {
+                    box = AnalysisRequestBox(try makeRequest())
+                } else {
+                    guard let (finishedClip, returnedBox, outcome) = try await group.next() else { break }
+                    inFlight -= 1
+                    try await recordResult(finishedClip, result: outcome)
+                    if consecutiveFailures >= 3 {
+                        requestPool.append(returnedBox)
+                        stopLaunching = true
+                        break
+                    }
+                    box = returnedBox
+                }
+
+                let url = archive.clipURL(clip, in: night)
+                inFlight += 1
+                group.addTask {
+                    let outcome = Result { try Self.detectSounds(at: url, request: box.request) }
+                    return (clip, box, outcome)
+                }
+            }
+
+            while let (finishedClip, returnedBox, outcome) = try await group.next() {
+                inFlight -= 1
+                requestPool.append(returnedBox)
+                if Task.isCancelled { continue }
+                try await recordResult(finishedClip, result: outcome)
+            }
+        }
+
+        try await checkpoint()
+        if let firstError, !Task.isCancelled { throw CaptureError.analyzeClip(firstError) }
     }
 
     private static func detectSounds(at url: URL, request: SNClassifySoundRequest) throws -> [SoundWindow] {

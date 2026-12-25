@@ -172,25 +172,34 @@ final class Archive extends SQLiteOpenHelper {
             db.endTransaction();
         }
     }
-    synchronized void classified(String id, Night.Segment s, List<Night.Window> windows) {
+    synchronized void classified(String id, Map<Night.Segment, List<Night.Window>> results) {
+        if (results.isEmpty())
+            return;
         SQLiteDatabase db = db();
         db.beginTransaction();
         try {
-            int labels = 0;
-            for (Night.Window w : windows) {
-                labels |= w.sound.bit;
-                db.execSQL("INSERT INTO detection VALUES(?,?,?,?)",
-                    new Object[] {s.id, w.sound.ordinal(), w.from, w.to});
+            for (Map.Entry<Night.Segment, List<Night.Window>> entry : results.entrySet()) {
+                Night.Segment s = entry.getKey();
+                List<Night.Window> windows = entry.getValue();
+                int labels = 0;
+                for (Night.Window w : windows) {
+                    labels |= w.sound.bit;
+                    db.execSQL("INSERT INTO detection VALUES(?,?,?,?)",
+                        new Object[] {s.id, w.sound.ordinal(), w.from, w.to});
+                }
+                db.execSQL("UPDATE segment SET pending=0,labels=? WHERE id=?", new Object[] {labels, s.id});
             }
-            db.execSQL("UPDATE segment SET pending=0,labels=? WHERE id=?", new Object[] {labels, s.id});
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
         invalidate(id);
-        if (windows.isEmpty()) {
-            audioWav(id, s.id).delete();
-            audioAac(id, s.id).delete();
+        for (Map.Entry<Night.Segment, List<Night.Window>> entry : results.entrySet()) {
+            if (entry.getValue().isEmpty()) {
+                Night.Segment s = entry.getKey();
+                audioWav(id, s.id).delete();
+                audioAac(id, s.id).delete();
+            }
         }
     }
     synchronized void checkIn(String id, int rating, int tags, String note) {

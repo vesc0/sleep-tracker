@@ -242,7 +242,7 @@ final class SessionModel: NSObject, ObservableObject {
         analyzingID = id
         // Prevent auto-lock while Sound Analysis runs.
         UIApplication.shared.isIdleTimerDisabled = true
-        analysisTask = Task.detached(priority: .utility) { [weak self] in
+        analysisTask = Task.detached(priority: .userInitiated) { [weak self] in
             var problem: String?
             do {
                 try await NightAnalysis.run(night, archive: archive, didProgress: { [weak self] progress in

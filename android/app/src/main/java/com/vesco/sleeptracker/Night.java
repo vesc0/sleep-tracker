@@ -8,7 +8,7 @@ import android.content.SharedPreferences;
 /** Archive times and classification windows are in milliseconds. */
 final class Night {
     enum Quality {
-        COMPACT("Compact · AAC 32 kbps", 44100, 32000),
+        COMPACT("Compact · AAC 32 kbps", 16000, 32000),
         STANDARD("Standard · AAC 64 kbps", 44100, 64000),
         HIGH("High · AAC 128 kbps", 44100, 128000),
         PCM16("Raw · PCM 16 kHz", 16000, 0),

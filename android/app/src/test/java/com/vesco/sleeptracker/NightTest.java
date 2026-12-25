@@ -229,4 +229,54 @@ public class NightTest {
         assertFalse(Archive.isFullRecordingFile("123e4567-e89b-12d3-a456-426614174000.wav"));
         assertFalse(Archive.isFullRecordingFile("123e4567-e89b-12d3-a456-426614174000.m4a"));
     }
+
+    @Test
+    public void noiseFloorSkipsQuietBaselineButKeepsShortMumblesAndShortRecordings() {
+        List<Night.Segment> shortNight = new ArrayList<>();
+        for (int i = 0; i < Analysis.NoiseFloor.MIN_SEGMENTS - 1; i++) {
+            Night.Segment s = new Night.Segment();
+            s.power = 1e-5;
+            s.peak = 0.01;
+            shortNight.add(s);
+        }
+        assertNull(Analysis.NoiseFloor.of(shortNight));
+
+        List<Night.Segment> fullNight = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            Night.Segment s = new Night.Segment();
+            s.power = 1e-5;
+            s.peak = 0.01;
+            fullNight.add(s);
+        }
+        Analysis.NoiseFloor floor = Analysis.NoiseFloor.of(fullNight);
+        assertNotNull(floor);
+
+        Night.Segment quiet = new Night.Segment();
+        quiet.power = 1.5e-5;
+        quiet.peak = 0.012;
+        assertTrue(floor.isQuiet(quiet));
+
+        // Brief mumble raises peak noticeably without moving 8s average power much.
+        Night.Segment mumble = new Night.Segment();
+        mumble.power = 1.2e-5;
+        mumble.peak = 0.025;
+        assertFalse(floor.isQuiet(mumble));
+
+        Night.Segment loud = new Night.Segment();
+        loud.power = 5e-5;
+        loud.peak = 0.012;
+        assertFalse(floor.isQuiet(loud));
+    }
+
+    @Test
+    public void compactQualityUses16kHzAndResampleFastPathPreservesSamples() {
+        assertEquals(16000, Night.Quality.COMPACT.rate);
+        assertEquals(32000, Night.Quality.COMPACT.bitrate);
+        float[] pcm = Analysis.resample(new short[] {0, 16384, -32768}, 16000);
+        assertEquals(3, pcm.length);
+        assertEquals(0f, pcm[0], 1e-6f);
+        assertEquals(0.5f, pcm[1], 1e-6f);
+        assertEquals(-1f, pcm[2], 1e-6f);
+        assertEquals(1, Analysis.resample(new short[0], 16000).length);
+    }
 }
