@@ -386,24 +386,128 @@ struct SettingsView: View {
     private var howItWorks: some View {
         List {
             Section("Recording") {
-                explanation("Sleep duration", "Counts the total time your iPhone was actively recording, excluding any microphone gaps.")
-                explanation("Interruptions", "Calls or other apps can pause the microphone. With Resume after interruptions on, recording continues automatically once the mic is free.")
+                iconExplanation(
+                    symbol: "moon.stars.fill",
+                    tint: accent,
+                    title: "Sleep duration",
+                    text: "Counts the total time your iPhone was actively recording overnight, excluding any microphone gaps."
+                )
+                bulletListRow(
+                    symbol: "mic.slash.fill",
+                    tint: .orange,
+                    title: "Interruptions & auto-resume",
+                    items: [
+                        "Calls, Siri, or other apps that play audio can pause microphone recording and show Paused on the Lock Screen and Dynamic Island.",
+                        "With Resume after interruptions on, recording continues automatically after phone calls or Siri.",
+                        "After closing other apps, iOS pauses background mic access — tap the Live Activity or reopen Sleep Tracker to resume automatically."
+                    ]
+                )
+                iconExplanation(
+                    symbol: "alarm.fill",
+                    tint: Color(red: 1.0, green: 0.70, blue: 0.28),
+                    title: "Live Activity & wake-up alarm",
+                    text: "While tracking, your Lock Screen and Dynamic Island show elapsed time in bed alongside your wake-up alarm when one is set."
+                )
             }
             Section("Sound detection") {
-                explanation("On-device analysis", "Audio is analyzed privately on your iPhone after you end a session. Keep the app open while it finishes, or resume anytime from History.")
-                explanation("Episodes", "Only sounds you enabled are saved. Nearby detections of the same sound are grouped into one episode you can play, relabel, or dismiss. Sleep talking detects speech, which may include someone else or a TV.")
+                iconExplanation(
+                    symbol: "waveform.badge.magnifyingglass",
+                    tint: Color(red: 0.41, green: 0.87, blue: 0.75),
+                    title: "On-device analysis",
+                    text: "Audio is analyzed privately on your iPhone after you end a session. Quiet room stretches are skipped automatically to finish faster. Keep the app open while it finishes, or resume anytime from History."
+                )
+                soundLegendRow(color: accent, label: "Snoring", detail: "Rhythmic snoring sounds grouped across short pauses.")
+                soundLegendRow(color: Color(red: 0.41, green: 0.87, blue: 0.75), label: "Sleep talking", detail: "Speech, whispering, and quiet mumbling (may also pick up another person or a TV).")
+                soundLegendRow(color: Color(red: 1.0, green: 0.65, blue: 0.37), label: "Coughing", detail: "Individual coughs and short cough clusters.")
+                bulletListRow(
+                    symbol: "list.bullet.rectangle",
+                    tint: accent,
+                    title: "Episodes",
+                    items: [
+                        "Only sounds you enabled in Settings are saved.",
+                        "Nearby detections of the same sound are grouped into one episode you can play, relabel, or dismiss."
+                    ]
+                )
             }
             Section("Reading your results") {
-                explanation("Recording levels", "Shows how quiet or loud your room was overnight (closer to 0 dBFS is louder). Place your iPhone in the same spot each night for consistent comparisons.")
-                explanation("Trends & check-ins", "Compare tags shows how your sleep differs on nights with vs. without a tag. Rested rating averages only the nights you rated.")
+                iconExplanation(
+                    symbol: "chart.bar.xaxis",
+                    tint: accent,
+                    title: "Recording levels",
+                    text: "Shows how quiet or loud your room was overnight (closer to 0 dBFS is louder). Place your iPhone in the same spot each night for consistent comparisons."
+                )
+                bulletListRow(
+                    symbol: "chart.line.uptrend.xyaxis",
+                    tint: Color(red: 0.48, green: 0.42, blue: 1.0),
+                    title: "Trends & check-ins",
+                    items: [
+                        "Compare tags shows how your sleep differs on nights with vs. without a tag.",
+                        "Rested rating averages only the nights you rated."
+                    ]
+                )
             }
             Section("Privacy & storage") {
-                explanation("Everything stays on your iPhone", "Audio never leaves your device. Turn on Keep full recording before a session to save the whole night. Clearing old audio frees space while keeping your History and Trends.")
+                bulletListRow(
+                    symbol: "lock.shield.fill",
+                    tint: .blue,
+                    title: "Everything stays on your iPhone",
+                    items: [
+                        "Audio never leaves your device and is excluded from cloud backups.",
+                        "Turn on Keep full recording before a session to save the whole night.",
+                        "Clearing old audio frees storage while keeping your History, stats, and Trends."
+                    ]
+                )
             }
         }
         .navigationTitle("How it works")
         .scrollContentBackground(.hidden)
         .background(AmbientBackground())
+    }
+
+    private func iconExplanation(symbol: String, tint: Color, title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                Text(title).font(.headline)
+            }
+            Text(text).font(.subheadline).foregroundStyle(muted)
+        }
+        .padding(.vertical, 2)
+        .listRowBackground(surface)
+    }
+
+    private func soundLegendRow(color: Color, label: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Circle().fill(color).frame(width: 9, height: 9)
+                Text(label).font(.subheadline.weight(.semibold))
+            }
+            Text(detail).font(.caption).foregroundStyle(muted)
+        }
+        .padding(.vertical, 2)
+        .listRowBackground(surface)
+    }
+
+    private func bulletListRow(symbol: String, tint: Color, title: String, items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                Text(title).font(.headline)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(items, id: \.self) { item in
+                    HStack(alignment: .top, spacing: 8) {
+                        Circle()
+                            .fill(tint.opacity(0.8))
+                            .frame(width: 5, height: 5)
+                            .padding(.top, 7)
+                        Text(item).font(.subheadline).foregroundStyle(muted)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .listRowBackground(surface)
     }
 
     private func explanation(_ title: String, _ text: String) -> some View {

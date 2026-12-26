@@ -6,6 +6,7 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import java.io.*;
@@ -216,30 +217,7 @@ final class Preferences {
             a.startActivityForResult(create, 50);
         }), !a.busy() && !real.isEmpty());
         c = section(body, "About");
-        ui.rowAction(c, "How Sleep Tracker works", "",
-            () -> ui.info("How Sleep Tracker works",
-                "RECORDING\n"
-                    + "Sleep duration counts the total time your phone was actively recording, excluding any "
-                    + "microphone gaps.\n\n"
-                    + "INTERRUPTIONS\n"
-                    + "Calls or other apps can pause the microphone. With Resume after interruptions on, "
-                    + "recording continues automatically once the mic is free.\n\n"
-                    + "SOUND DETECTION\n"
-                    + "Audio is analyzed privately on your phone after you end a session. Keep the app open "
-                    + "while it finishes, or resume anytime from History.\n\n"
-                    + "EPISODES\n"
-                    + "Only sounds you enabled are saved. Nearby detections of the same sound are grouped into "
-                    + "one episode you can play, relabel, or dismiss. Sleep talking detects speech, which may "
-                    + "include someone else or a TV.\n\n"
-                    + "RECORDING LEVELS\n"
-                    + "Shows how quiet or loud your room was overnight (closer to 0 dBFS is louder). Place "
-                    + "your phone in the same spot each night for consistent comparisons.\n\n"
-                    + "TRENDS & CHECK-INS\n"
-                    + "Compare tags shows how your sleep differs on nights with vs. without a tag. Rested "
-                    + "rating averages only the nights you rated.\n\n"
-                    + "PRIVACY & STORAGE\n"
-                    + "Audio never leaves your phone. Turn on Keep full recording before a session to save "
-                    + "the whole night. Clearing old audio frees space while keeping your History and Trends."));
+        ui.rowAction(c, "How Sleep Tracker works", "", a::openHowItWorks);
         divider(c);
         ui.rowAction(c, "About", "",
             () -> {
@@ -263,6 +241,113 @@ final class Preferences {
                 dialog.show();
                 ui.styleDialog(dialog);
             });
+    }
+    void showHowItWorks(LinearLayout body) {
+        LinearLayout c = section(body, "Recording");
+        guideRow(c, UI.ACCENT, "Sleep duration",
+            "Counts the total time your phone was actively recording overnight, excluding any microphone gaps.");
+        divider(c);
+        bulletRow(c, 0xffffa65e, "Interruptions & auto-resume", new String[] {
+            "Calls or other apps can temporarily pause microphone recording.",
+            "With Resume after interruptions on, recording continues automatically once the mic is free.",
+            "If recording stays paused, open Sleep Tracker and tap Resume listening."
+        });
+        divider(c);
+        guideRow(c, 0xffffb347, "Live notification & wake-up alarm",
+            "While tracking, your Lock Screen shows elapsed time in bed alongside your wake-up alarm when one is set.");
+
+        c = section(body, "Sound detection");
+        guideRow(c, 0xff68debf, "On-device analysis",
+            "Audio is analyzed privately on your phone after you end a session. Quiet room stretches are skipped automatically to finish faster. Keep the app open while it finishes, or resume anytime from History.");
+        divider(c);
+        soundLegendRow(c, Night.Sound.SNORING.color, "Snoring",
+            "Rhythmic snoring sounds grouped across short pauses.");
+        divider(c);
+        soundLegendRow(c, Night.Sound.SPEECH.color, "Sleep talking",
+            "Speech and whispering (may also pick up another person or a TV).");
+        divider(c);
+        soundLegendRow(c, Night.Sound.COUGH.color, "Coughing",
+            "Individual coughs and short cough clusters.");
+        divider(c);
+        bulletRow(c, UI.ACCENT, "Episodes", new String[] {
+            "Only sounds you enabled in Settings are saved.",
+            "Nearby detections of the same sound are grouped into one episode you can play, relabel, or dismiss."
+        });
+
+        c = section(body, "Reading your results");
+        guideRow(c, UI.ACCENT, "Recording levels",
+            "Shows how quiet or loud your room was overnight (closer to 0 dBFS is louder). Place your phone in the same spot each night for consistent comparisons.");
+        divider(c);
+        bulletRow(c, 0xff7a6bff, "Trends & check-ins", new String[] {
+            "Compare tags shows how your sleep differs on nights with vs. without a tag.",
+            "Rested rating averages only the nights you rated."
+        });
+
+        c = section(body, "Privacy & storage");
+        bulletRow(c, 0xff5ca9ff, "Everything stays on your phone", new String[] {
+            "Audio never leaves your device and is excluded from cloud backups.",
+            "Turn on Keep full recording before a session to save the whole night.",
+            "Clearing old audio frees storage while keeping your History, stats, and Trends."
+        });
+
+        View bottomSpace = new View(a);
+        body.addView(bottomSpace, new LinearLayout.LayoutParams(1, ui.dp(24)));
+    }
+    private void guideRow(LinearLayout parent, int tint, String title, String text) {
+        LinearLayout box = ui.column();
+        ui.pad(box, 0, 10);
+        LinearLayout heading = ui.row();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(a);
+        dot.setBackground(ui.bg(tint, 5));
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(ui.dp(9), ui.dp(9));
+        dp.rightMargin = ui.dp(9);
+        heading.addView(dot, dp);
+        heading.addView(ui.text(title, 16, UI.TEXT, true));
+        box.addView(heading);
+        ui.line(box, text, 14, UI.MUTED, false, 6);
+        parent.addView(box);
+    }
+    private void soundLegendRow(LinearLayout parent, int color, String label, String detail) {
+        LinearLayout box = ui.column();
+        ui.pad(box, 0, 9);
+        LinearLayout heading = ui.row();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(a);
+        dot.setBackground(ui.bg(color, 5));
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(ui.dp(9), ui.dp(9));
+        dp.rightMargin = ui.dp(9);
+        heading.addView(dot, dp);
+        heading.addView(ui.text(label, 15, UI.TEXT, true));
+        box.addView(heading);
+        ui.line(box, detail, 13, UI.MUTED, false, 4);
+        parent.addView(box);
+    }
+    private void bulletRow(LinearLayout parent, int tint, String title, String[] items) {
+        LinearLayout box = ui.column();
+        ui.pad(box, 0, 10);
+        LinearLayout heading = ui.row();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(a);
+        dot.setBackground(ui.bg(tint, 5));
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(ui.dp(9), ui.dp(9));
+        dp.rightMargin = ui.dp(9);
+        heading.addView(dot, dp);
+        heading.addView(ui.text(title, 16, UI.TEXT, true));
+        box.addView(heading);
+        for (String item : items) {
+            LinearLayout row = ui.row();
+            row.setGravity(Gravity.TOP);
+            View bullet = new View(a);
+            bullet.setBackground(ui.bg((tint & 0x00ffffff) | 0xcc000000, 3));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ui.dp(5), ui.dp(5));
+            bp.topMargin = ui.dp(7);
+            bp.rightMargin = ui.dp(9);
+            row.addView(bullet, bp);
+            ui.weighted(row, ui.text(item, 14, UI.MUTED, false));
+            ui.add(box, row, 6);
+        }
+        parent.addView(box);
     }
     void reminderPermission(boolean on) {
         p.edit().putBoolean("remind", on).apply();

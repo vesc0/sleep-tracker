@@ -136,8 +136,14 @@ private struct LockScreenSleepCard: View {
 @ViewBuilder
 private func elapsedLabel(state: SleepActivityAttributes.ContentState, fontSize: CGFloat) -> some View {
     if state.isPaused {
-        Text("\(Text(formatPaused(state.pausedElapsed)).font(.system(size: fontSize, weight: .bold, design: .rounded)).monospacedDigit().foregroundColor(.white)) \(Text("paused").font(.subheadline.weight(.medium)).foregroundColor(.white.opacity(0.68)))")
-            .lineLimit(1)
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(Text(formatPaused(state.pausedElapsed)).font(.system(size: fontSize, weight: .bold, design: .rounded)).monospacedDigit().foregroundColor(.white)) \(Text("paused").font(.subheadline.weight(.medium)).foregroundColor(.white.opacity(0.68)))")
+                .lineLimit(1)
+            Text("Tap to resume")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(liveAccent.opacity(0.9))
+                .lineLimit(1)
+        }
     } else {
         Text("\(Text(state.timerOrigin, style: .timer).font(.system(size: fontSize, weight: .bold, design: .rounded)).monospacedDigit().foregroundColor(.white)) \(Text("in bed").font(.subheadline.weight(.medium)).foregroundColor(.white.opacity(0.68)))")
             .lineLimit(1)

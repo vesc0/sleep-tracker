@@ -195,9 +195,18 @@ public final class RecordingService extends Service {
                         continue;
                     }
                 }
-                AudioRecordingConfiguration cfg = mic.getActiveRecordingConfiguration();
-                int count = mic.read(buffer, 0, buffer.length, AudioRecord.READ_BLOCKING);
-                boolean silenced = cfg != null && cfg.isClientSilenced();
+                int count;
+                boolean silenced;
+                try {
+                    AudioRecordingConfiguration before = mic.getActiveRecordingConfiguration();
+                    count = mic.read(buffer, 0, buffer.length, AudioRecord.READ_BLOCKING);
+                    AudioRecordingConfiguration after = mic.getActiveRecordingConfiguration();
+                    silenced = (before != null && before.isClientSilenced())
+                        || (after != null && after.isClientSilenced());
+                } catch (RuntimeException unavailable) {
+                    count = AudioRecord.ERROR_DEAD_OBJECT;
+                    silenced = false;
+                }
                 if (count < 0 || silenced) {
                     long gapAt = runStart + frames * 1000 / rate;
                     if (filled > 0) {
@@ -213,14 +222,19 @@ public final class RecordingService extends Service {
                         break;
                     }
                     if (count < 0) {
-                        mic.release();
+                        try {
+                            mic.release();
+                        } catch (RuntimeException ignored) {
+                        }
                         mic = null;
                         nextTry = SystemClock.elapsedRealtime() + 1000;
                     }
                     continue;
                 }
-                if (count == 0)
+                if (count == 0) {
+                    SystemClock.sleep(50);
                     continue;
+                }
                 if (paused != null) {
                     runStart = System.currentTimeMillis() - count * 1000L / rate;
                     frames = 0;
@@ -297,7 +311,7 @@ public final class RecordingService extends Service {
         s.id = UUID.randomUUID().toString();
         s.start = start;
         s.length = Math.max(1, Math.round(count * 1000.0 / n.rate));
-        s.pending = n.enabled != 0;
+        s.pending = n.enabled != 0 && s.length >= 1500;
         double sum = 0, peak = 0;
         for (int i = 0; i < count; i++) {
             double v = samples[i] / 32768.0;
@@ -310,9 +324,16 @@ public final class RecordingService extends Service {
             byte[] pcm = new byte[count * 2];
             ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(samples, 0, count);
             if (s.pending) {
-                if (n.quality.compressed())
-                    AudioCodec.encodePcm(pcm, n.rate, n.quality.bitrate, archive.audioAac(n.id, s.id));
-                else
+                boolean written = false;
+                if (n.quality.compressed()) {
+                    try {
+                        AudioCodec.encodePcm(pcm, n.rate, n.quality.bitrate, archive.audioAac(n.id, s.id));
+                        written = true;
+                    } catch (IOException ignored) {
+                        // Fall back to WAV for this segment so a transient codec error never ends the session.
+                    }
+                }
+                if (!written)
                     try (WaveFile wav = new WaveFile(archive.audioWav(n.id, s.id), n.rate)) {
                         wav.append(pcm);
                     }

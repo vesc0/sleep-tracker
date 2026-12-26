@@ -141,7 +141,16 @@ final class AudioCodec {
             closed = true;
             boolean complete = false;
             try {
-                int input = codec.dequeueInputBuffer(10000);
+                if (frames == 0) {
+                    return;
+                }
+                int input = -1;
+                for (int waits = 0; waits < 500; waits++) {
+                    drain(false);
+                    input = codec.dequeueInputBuffer(10000);
+                    if (input >= 0)
+                        break;
+                }
                 if (input < 0)
                     throw new IOException("AAC encoder did not accept the end of the recording.");
                 codec.queueInputBuffer(input, 0, 0, frames * 1_000_000L / rate,
@@ -164,6 +173,8 @@ final class AudioCodec {
                     }
                 }
             }
+            if (!complete)
+                return;
             try {
                 Files.move(temporary.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e) {

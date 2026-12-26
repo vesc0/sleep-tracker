@@ -24,6 +24,7 @@ public final class MainActivity extends Activity {
     LinearLayout body, root;
     ScrollView scroll;
     String nightId, exportId;
+    boolean showHowItWorks;
     boolean includeAudio = true, visible, starting, loading = true;
     boolean alarmSaving;
     Integer alarmDraftMinutes;
@@ -207,7 +208,7 @@ public final class MainActivity extends Activity {
     }
     void rememberScroll() {
         if (scroll != null) {
-            if (nightId == null)
+            if (nightId == null && !showHowItWorks)
                 positions[tab] = scroll.getScrollY();
             else
                 detailY = scroll.getScrollY();
@@ -222,6 +223,7 @@ public final class MainActivity extends Activity {
         }
         tab = target;
         nightId = null;
+        showHowItWorks = false;
         detail.reset();
         render(false);
     }
@@ -229,13 +231,25 @@ public final class MainActivity extends Activity {
         rememberScroll();
         stopPlayer();
         nightId = id;
+        showHowItWorks = false;
         detailY = 0;
         detail.reset();
         render(false);
     }
+    void openHowItWorks() {
+        rememberScroll();
+        stopPlayer();
+        nightId = null;
+        showHowItWorks = true;
+        detailY = 0;
+        render(false);
+    }
     @Override
     public void onBackPressed() {
-        if (nightId != null)
+        if (showHowItWorks) {
+            showHowItWorks = false;
+            render(false);
+        } else if (nightId != null)
             select(tab);
         else if (selectingHistory) {
             selectingHistory = false;
@@ -252,7 +266,7 @@ public final class MainActivity extends Activity {
     private void syncBackCallback() {
         if (Build.VERSION.SDK_INT < 33)
             return;
-        boolean handlesBack = visible && (nightId != null || tab != 0);
+        boolean handlesBack = visible && (showHowItWorks || nightId != null || tab != 0);
         if (handlesBack && backCallback == null) {
             backCallback = this::onBackPressed;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -286,11 +300,27 @@ public final class MainActivity extends Activity {
             }
             return insets;
         });
-        if (nightId != null || tab != 0) {
+        boolean subscreen = nightId != null || showHowItWorks;
+        if (subscreen || tab != 0) {
             LinearLayout header = ui.row();
             ui.pad(header, 20, 12);
             root.addView(header);
-            if (nightId != null) {
+            if (showHowItWorks) {
+                TextView back = ui.text("‹  Settings", 16, UI.ACCENT, true);
+                ui.pad(back, 4, 10);
+                back.setOnClickListener(v -> {
+                    showHowItWorks = false;
+                    render(false);
+                });
+                header.addView(back);
+                TextView title = ui.text("How it works", 19, UI.TEXT, true);
+                title.setGravity(Gravity.CENTER);
+                ui.weighted(header, title);
+                TextView spacer = ui.text("‹  Settings", 16, UI.ACCENT, true);
+                ui.pad(spacer, 4, 10);
+                spacer.setVisibility(View.INVISIBLE);
+                header.addView(spacer);
+            } else if (nightId != null) {
                 TextView back = ui.text("‹  Done", 16, UI.ACCENT, true);
                 ui.pad(back, 4, 10);
                 back.setOnClickListener(v -> select(tab));
@@ -356,11 +386,13 @@ public final class MainActivity extends Activity {
         FrameLayout frame = new FrameLayout(this);
         scroll.addView(frame);
         body = ui.column();
-        int max = ui.dp(nightId == null ? 510 : 550);
+        int max = ui.dp(subscreen ? 550 : 510);
         int width = Math.min(getResources().getDisplayMetrics().widthPixels, max);
         frame.addView(body, new FrameLayout.LayoutParams(width, -1, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-        ui.pad(body, 22, tab == 0 && nightId == null ? 20 : 6);
-        if (nightId != null) {
+        ui.pad(body, 22, tab == 0 && !subscreen ? 20 : 6);
+        if (showHowItWorks) {
+            preferences.showHowItWorks(body);
+        } else if (nightId != null) {
             Night n = selected();
             if (n != null)
                 detail.show(body, n);
@@ -382,7 +414,7 @@ public final class MainActivity extends Activity {
                 historySelectionFooter();
             nav();
         }
-        int position = nightId == null ? positions[tab] : detailY;
+        int position = subscreen ? detailY : positions[tab];
         ScrollView sc = scroll;
         if (position > 0)
             sc.post(() -> sc.scrollTo(0, position));
