@@ -62,6 +62,9 @@ struct TrackView: View {
         }
         .toolbarBackground(nightBackground, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .onChange(of: alarm) { _, next in
+            model.updateWakeAlarm(next)
+        }
     }
 
     private var scheduleSummary: some View {
@@ -538,7 +541,7 @@ private struct WakeAlarmControl: View {
                     alarm = nil
                 } else {
                     guard try await manager.requestAuthorization() == .authorized else {
-                        error = "Allow alarms for Sleep tracker in iPhone Settings to set a wake-up alarm."
+                        error = "Allow alarms for Sleep Tracker in iPhone Settings to set a wake-up alarm."
                         return
                     }
                     var time = Calendar.current.dateComponents([.hour, .minute], from: selectedTime)

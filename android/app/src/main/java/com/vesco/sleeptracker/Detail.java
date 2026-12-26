@@ -152,7 +152,7 @@ final class Detail {
         fullTime = null;
         if (n.id.equals(Analysis.running))
             a.progress =
-                ui.line(body, "Analyzing recording… " + Analysis.percent + "% · Keep Sleep tracker open.", 15,
+                ui.line(body, "Analyzing recording… " + Analysis.percent + "% · Keep Sleep Tracker open.", 15,
                     UI.ACCENT, false, 18);
         else if (n.pendingMs > 0) {
             int percent =

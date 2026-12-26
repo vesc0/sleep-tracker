@@ -47,7 +47,7 @@ extension NightArchive {
     func export(_ nights: [Night], audio: Bool) throws -> URL {
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let source = temp.appendingPathComponent("Sleep tracker", isDirectory: true)
+        let source = temp.appendingPathComponent("Sleep Tracker", isDirectory: true)
         do {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .custom { date, encoder in

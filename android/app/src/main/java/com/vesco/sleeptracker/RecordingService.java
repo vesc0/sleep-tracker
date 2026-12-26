@@ -10,7 +10,8 @@ import java.nio.*;
 import java.util.*;
 
 public final class RecordingService extends Service {
-    static final String START = "start", STOP = "stop", RETRY = "retry";
+    static final String START = "start", STOP = "stop", RETRY = "retry", REFRESH = "refresh";
+    private static final String CHANNEL = "recording_live";
     static volatile boolean active;
     static volatile long started;
     static volatile String paused;
@@ -23,32 +24,73 @@ public final class RecordingService extends Service {
     public IBinder onBind(Intent intent) {
         return null;
     }
+    static void refresh(Context context) {
+        if (!active)
+            return;
+        try {
+            context.startService(new Intent(context, RecordingService.class).setAction(REFRESH));
+        } catch (IllegalStateException ignored) {
+        }
+    }
     @Override
     public void onCreate() {
         super.onCreate();
         archive = Archive.of(this);
-        getSystemService(NotificationManager.class)
-            .createNotificationChannel(new NotificationChannel(
-                "recording", "Overnight recording", NotificationManager.IMPORTANCE_LOW));
+        NotificationChannel channel = new NotificationChannel(
+            CHANNEL, "Overnight recording", NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setSound(null, null);
+        channel.enableVibration(false);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        getSystemService(NotificationManager.class).createNotificationChannel(channel);
+    }
+    private String activeAlarmText() {
+        long at = archive.prefs.getLong("wakeAlarmAt", 0);
+        if (at <= System.currentTimeMillis())
+            return null;
+        return android.text.format.DateFormat.getTimeFormat(this).format(new Date(at));
     }
     private Notification notice() {
         PendingIntent open = PendingIntent.getActivity(
             this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(
             this, 1, new Intent(this, RecordingService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, "recording")
+        String alarmTime = activeAlarmText();
+        boolean isPaused = paused != null;
+        String text = isPaused
+            ? paused
+            : (alarmTime != null ? "In bed · Alarm " + alarmTime : "In bed");
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_moon)
-            .setContentTitle(paused == null ? "Sleep tracker is listening" : "Recording paused")
-            .setContentText(paused == null ? "Your session is in progress." : paused)
+            .setContentTitle(isPaused ? "Recording paused" : "Sleep Tracker")
+            .setContentText(text)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setColor(0xff4c3d99)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(!isPaused)
+            .setWhen(started > 0 ? started : System.currentTimeMillis())
+            .setUsesChronometer(!isPaused)
             .setContentIntent(open)
-            .addAction(new Notification.Action.Builder(null, "End session", stop).build())
-            .build();
+            .addAction(new Notification.Action.Builder(null, "End session", stop).build());
+        if (Build.VERSION.SDK_INT >= 36) {
+            Bundle extras = new Bundle();
+            extras.putBoolean("android.requestPromotedOngoing", true);
+            builder.addExtras(extras);
+            builder.setShortCriticalText(isPaused ? "Paused" : (alarmTime != null ? alarmTime : "In bed"));
+        }
+        return builder.build();
     }
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? "" : intent.getAction();
+        if (REFRESH.equals(action)) {
+            if (active)
+                status();
+            else
+                stopSelf();
+            return START_NOT_STICKY;
+        }
         if (STOP.equals(action)) {
             stopping = true;
             if (!active)
@@ -64,14 +106,14 @@ public final class RecordingService extends Service {
         if (!START.equals(action) || active)
             return START_NOT_STICKY;
         try {
+            started = System.currentTimeMillis();
+            stopping = false;
+            paused = null;
             startForeground(NOTICE, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             wake = getSystemService(PowerManager.class)
                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SleepTracker:recording");
             wake.acquire();
             active = true;
-            started = System.currentTimeMillis();
-            stopping = false;
-            paused = null;
             capture = new Thread(this::record, "Night microphone");
             capture.start();
             Tracker.changed();

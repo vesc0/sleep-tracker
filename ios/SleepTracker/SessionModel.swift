@@ -85,6 +85,7 @@ final class SessionModel: NSObject, ObservableObject {
     @Published private(set) var pausedReason: String?
     @Published private(set) var managingAudio = false
     @Published private(set) var audioStorage = AudioStorage()
+    private var wakeAlarmDate: Date?
     private var waitingForSystem = false
     private var resumeTask: Task<Void, Never>?
     private var autoResume = true
@@ -99,6 +100,7 @@ final class SessionModel: NSObject, ObservableObject {
 
     override init() {
         super.init()
+        SleepLiveActivity.end()
         do {
             let archive = try NightArchive()
             self.archive = archive
@@ -134,6 +136,7 @@ final class SessionModel: NSObject, ObservableObject {
             self.capture = capture
             waitingForSystem = false
             startedAt = now
+            SleepLiveActivity.start(sessionID: night.id, startedAt: now, alarmDate: wakeAlarmDate)
         } catch {
             problem = error.localizedDescription
         }
@@ -150,6 +153,7 @@ final class SessionModel: NSObject, ObservableObject {
             startedAt = nil
             self.capture = nil
             isBusy = false
+            SleepLiveActivity.end()
         }
         do {
             let night = try await capture.finish(interrupted: interrupted)
@@ -193,6 +197,11 @@ final class SessionModel: NSObject, ObservableObject {
         do {
             try capture.pause(reason: reason)
             pausedReason = reason
+            if let startedAt {
+                SleepLiveActivity.update(startedAt: startedAt, isPaused: true,
+                                         pausedElapsed: Date().timeIntervalSince(startedAt),
+                                         alarmDate: wakeAlarmDate)
+            }
             if !autoResume { await finish(interrupted: true) }
         } catch {
             await finish(interrupted: true)
@@ -227,10 +236,24 @@ final class SessionModel: NSObject, ObservableObject {
             try capture.start(resuming: true)
             pausedReason = nil
             waitingForSystem = false
+            if let startedAt {
+                SleepLiveActivity.update(startedAt: startedAt, isPaused: false,
+                                         pausedElapsed: 0, alarmDate: wakeAlarmDate)
+            }
             return true
         } catch {
             if manual { problem = error.localizedDescription }
             return false
+        }
+    }
+
+    func updateWakeAlarm(_ date: Date?) {
+        wakeAlarmDate = date
+        if let startedAt {
+            let isPaused = pausedReason != nil
+            SleepLiveActivity.update(startedAt: startedAt, isPaused: isPaused,
+                                     pausedElapsed: isPaused ? Date().timeIntervalSince(startedAt) : 0,
+                                     alarmDate: date)
         }
     }
 

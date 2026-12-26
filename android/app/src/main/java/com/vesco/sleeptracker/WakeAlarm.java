@@ -20,7 +20,7 @@ public final class WakeAlarm extends BroadcastReceiver {
     static void schedule(Context context, int minutes) {
         AlarmManager manager = context.getSystemService(AlarmManager.class);
         if (Build.VERSION.SDK_INT >= 31 && !manager.canScheduleExactAlarms())
-            throw new SecurityException("Allow exact alarms for Sleep tracker to schedule a wake-up alarm.");
+            throw new SecurityException("Allow exact alarms for Sleep Tracker to schedule a wake-up alarm.");
         long at = nextTime(minutes);
         Intent fire = new Intent(context, WakeAlarm.class).setAction(FIRE);
         PendingIntent operation = PendingIntent.getBroadcast(
@@ -30,6 +30,7 @@ public final class WakeAlarm extends BroadcastReceiver {
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         manager.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), operation);
         Archive.of(context).prefs.edit().putLong("wakeAlarmAt", at).apply();
+        RecordingService.refresh(context);
     }
     static void scheduleStored(Context context) {
         SharedPreferences prefs = Archive.of(context).prefs;
@@ -57,6 +58,7 @@ public final class WakeAlarm extends BroadcastReceiver {
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         context.getSystemService(AlarmManager.class).cancel(operation);
         Archive.of(context).prefs.edit().remove("wakeAlarmAt").apply();
+        RecordingService.refresh(context);
         context.stopService(new Intent(context, WakeAlarmService.class));
         context.getSystemService(NotificationManager.class).cancel(WakeAlarmService.NOTICE);
     }
@@ -65,6 +67,7 @@ public final class WakeAlarm extends BroadcastReceiver {
         if (!FIRE.equals(intent.getAction()))
             return;
         Archive.of(context).prefs.edit().remove("wakeAlarmAt").apply();
+        RecordingService.refresh(context);
         Intent service = new Intent(context, WakeAlarmService.class).setAction(WakeAlarmService.START);
         if (Build.VERSION.SDK_INT >= 26)
             context.startForegroundService(service);

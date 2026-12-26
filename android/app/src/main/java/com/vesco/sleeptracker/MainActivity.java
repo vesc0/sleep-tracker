@@ -54,7 +54,7 @@ public final class MainActivity extends Activity {
                     String.format(Locale.getDefault(), "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60));
             }
             if (progress != null && Analysis.running != null)
-                progress.setText("Analyzing recording… " + Analysis.percent + "% · Keep Sleep tracker open.");
+                progress.setText("Analyzing recording… " + Analysis.percent + "% · Keep Sleep Tracker open.");
             if (detail != null)
                 detail.tick();
             if (clockFace != null) {
@@ -127,7 +127,7 @@ public final class MainActivity extends Activity {
             } else {
                 clearPendingWakeAlarm();
                 alarmSaving = false;
-                alarmError = "Allow exact alarms for Sleep tracker to save a wake-up alarm.";
+                alarmError = "Allow exact alarms for Sleep Tracker to save a wake-up alarm.";
                 ui.info("Wake-up alarm", alarmError);
                 render(true);
             }
@@ -159,7 +159,7 @@ public final class MainActivity extends Activity {
         if (Tracker.problem != null) {
             String problem = Tracker.problem;
             Tracker.problem = null;
-            ui.info("Sleep tracker", problem);
+            ui.info("Sleep Tracker", problem);
         }
         render(true);
         int request = ++generation;

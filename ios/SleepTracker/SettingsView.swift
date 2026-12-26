@@ -45,7 +45,7 @@ private struct ReminderSchedule: Equatable {
         }
         let content = UNMutableNotificationContent()
         content.title = "Bedtime reminder"
-        content.body = "Ready for bed? Open Sleep tracker to start listening."
+        content.body = "Ready for bed? Open Sleep Tracker to start listening."
         content.sound = .default
         for day in 1...7 where days & (1 << (day - 1)) != 0 {
             try Task.checkCancellation()
@@ -57,7 +57,7 @@ private struct ReminderSchedule: Equatable {
 
     enum ReminderError: LocalizedError {
         case denied
-        var errorDescription: String? { "Allow notifications for Sleep tracker in iPhone Settings to receive reminders." }
+        var errorDescription: String? { "Allow notifications for Sleep Tracker in iPhone Settings to receive reminders." }
     }
 }
 
@@ -162,7 +162,7 @@ struct SettingsView: View {
                 storageSection
                 exportSection
                 Section {
-                    NavigationLink("How Sleep tracker works") {
+                    NavigationLink("How Sleep Tracker works") {
                         howItWorks
                     }
                     NavigationLink("About") {

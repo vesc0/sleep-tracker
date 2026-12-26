@@ -216,8 +216,8 @@ final class Preferences {
             a.startActivityForResult(create, 50);
         }), !a.busy() && !real.isEmpty());
         c = section(body, "About");
-        ui.rowAction(c, "How Sleep tracker works", "",
-            () -> ui.info("How Sleep tracker works",
+        ui.rowAction(c, "How Sleep Tracker works", "",
+            () -> ui.info("How Sleep Tracker works",
                 "RECORDING\n"
                     + "Sleep duration counts the total time your phone was actively recording, excluding any "
                     + "microphone gaps.\n\n"
@@ -244,7 +244,7 @@ final class Preferences {
         ui.rowAction(c, "About", "",
             () -> {
                 AlertDialog dialog = new AlertDialog.Builder(a)
-                    .setTitle("Sleep tracker")
+                    .setTitle("Sleep Tracker")
                     .setMessage("Version " + BuildConfig.VERSION_NAME + " · Build " + BuildConfig.VERSION_CODE
                         + ("\n\nAndroid release\nWake-up alarms, grouped sound episodes, on-device sound "
                             + "detection, sleep trends, bedtime reminders, interruption recovery, AAC and "

@@ -9,19 +9,47 @@ targets:
     sources:
       - path: SleepTracker
         excludes: [Info.plist]
+    dependencies:
+      - target: SleepTrackerWidgets
     info:
       path: SleepTracker/Info.plist
       properties:
-        CFBundleDisplayName: Sleep tracker
+        CFBundleDisplayName: Sleep Tracker
         UILaunchScreen: {}
-        NSAlarmKitUsageDescription: Sleep tracker schedules the wake-up alarms you set on the Track tab.
-        NSMicrophoneUsageDescription: Sleep tracker records audio during sessions you start and analyzes it on this iPhone to detect nighttime sounds such as snoring, talking, and coughing.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSSupportsLiveActivities: true
+        NSAlarmKitUsageDescription: Sleep Tracker schedules the wake-up alarms you set on the Track tab.
+        NSMicrophoneUsageDescription: Sleep Tracker records audio during sessions you start and analyzes it on this iPhone to detect nighttime sounds such as snoring, talking, and coughing.
         UIBackgroundModes: [audio]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vesco.sleeptracker
+        DEVELOPMENT_TEAM: XVUN5CYHJC
         TARGETED_DEVICE_FAMILY: 1
         SWIFT_VERSION: '5.0'
         MARKETING_VERSION: '1.0'
         CURRENT_PROJECT_VERSION: '1'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  SleepTrackerWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SleepTrackerWidgets
+        excludes: [Info.plist]
+      - path: SleepTracker/SleepActivityAttributes.swift
+    info:
+      path: SleepTrackerWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Sleep Tracker Widgets
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vesco.sleeptracker.widgets
+        DEVELOPMENT_TEAM: XVUN5CYHJC
+        TARGETED_DEVICE_FAMILY: 1
+        SWIFT_VERSION: '5.0'
+        MARKETING_VERSION: '1.0'
+        CURRENT_PROJECT_VERSION: '1'

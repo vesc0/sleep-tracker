@@ -64,7 +64,7 @@ public final class WakeAlarmService extends Service {
         return new Notification.Builder(this, "wake-alarm")
             .setSmallIcon(R.drawable.ic_moon)
             .setContentTitle("Wake up")
-            .setContentText("Your Sleep tracker alarm is ringing.")
+            .setContentText("Your Sleep Tracker alarm is ringing.")
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)

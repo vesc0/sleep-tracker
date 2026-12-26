@@ -47,7 +47,7 @@ public final class Reminders extends BroadcastReceiver {
                 new Notification.Builder(c, "bedtime")
                     .setSmallIcon(R.drawable.ic_moon)
                     .setContentTitle("Bedtime reminder")
-                    .setContentText("Ready for bed? Open Sleep tracker to start listening.")
+                    .setContentText("Ready for bed? Open Sleep Tracker to start listening.")
                     .setAutoCancel(true)
                     .setContentIntent(open)
                     .build());

@@ -103,7 +103,7 @@ struct SleepTrackerView: View {
         } message: {
             Text("Allow microphone access in Settings to detect nighttime sounds.")
         }
-        .alert("Sleep tracker", isPresented: Binding(
+        .alert("Sleep Tracker", isPresented: Binding(
             get: { model.problem != nil },
             set: { if !$0 { model.problem = nil } }
         )) {
@@ -365,7 +365,7 @@ private struct NightDetail: View {
 
                         if model.analyzingID == night.id {
                             ProgressView(value: model.analysisProgress) {
-                                Text("Analyzing recording… Keep Sleep tracker open.")
+                                Text("Analyzing recording… Keep Sleep Tracker open.")
                             } currentValueLabel: {
                                 Text(model.analysisProgress, format: .percent.precision(.fractionLength(0)))
                                     .monospacedDigit()
